@@ -73,7 +73,7 @@ def sha1_bytes(data: bytes) -> str:
 
 
 def _localized_str(value: str) -> dict[str, str]:
-    return {"fallback": value, "zh_CN": value}
+    return {loc: value for loc in LOCALES_4}
 
 
 def _localized_list(items: list[str]) -> dict[str, list[str]]:
@@ -101,15 +101,18 @@ def _apply_common_meta(
     local_id: str,
     file_hash: str,
     size: int,
+    miui_adapter_version: str = "3.3",
 ) -> None:
     obj["localId"] = local_id
     obj["hash"] = file_hash
     obj["size"] = size
-    obj["platform"] = platform
+    obj["platform"] = max(17, platform)
     obj["authors"] = _localized_str(author)
     obj["designers"] = _localized_str(designer)
     obj["titles"] = _localized_str(title)
     obj["descriptions"] = _localized_str(description)
+    obj["isThirdParties"] = False
+    obj["miuiAdapterVersion"] = miui_adapter_version
 
 
 def _parse_description_xml(raw_xml: bytes) -> dict[str, str]:
@@ -476,14 +479,15 @@ def open_theme_apply_screen(
     theme_uuid: str,
     log_cb: Optional[Callable[[str], None]] = None,
 ) -> bool:
-    """Open Xiaomi ThemeDetailActivity for manual Apply tap (matches ThemeApplyShell.lO)."""
+    """Open Xiaomi ThemeDetailActivity for Apply tap (matches ThemeApplyFix / ThemeApplyShell)."""
     cmd = (
         "am start -S --user 0 "
         "-a android.intent.action.VIEW "
         "-n com.android.thememanager/.module.detail.view.ThemeDetailActivity "
         f"-d 'ViewLocalResource://view.local.resource#{theme_uuid}' "
         "--es REQUEST_RESOURCE_CODE theme "
-        "--ei REQUEST_SOURCE_TYPE 1"
+        "--ei REQUEST_SOURCE_TYPE 1 "
+        "--ez REQUEST_APPLY_EVENT true"
     )
     res = adb.shell(cmd, serial=serial, timeout=20)
     ok = res.ok and "Error" not in res.combined and "Exception" not in res.combined

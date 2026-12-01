@@ -1,0 +1,34 @@
+
+  Đã giải nén và kiểm tra toàn diện ROM xong — 100% nguyên vẹn, đủ file, sẵn sàng flash!
+
+  Kết quả kiểm tra ROM
+  • Toàn vẹn file .tgz (MD5): ĐẠT — ff7d783725c219b5cb981d2badf27314 (khớp đúng ff7d783725 trong tên file Xiaomi).
+  • Thư mục ROM đã giải nén: D:/mi15ul/xuanyuan_images_OS4.0.4.0.XOACNXM_17.0 (đường dẫn ngắn, không dấu, không khoảng trắng).
+  • Metadata (D:/mi15ul/xuanyuan_images_OS4.0.4.0.XOACNXM_17.0/misc.txt & D:/mi15ul/xuanyuan_images_OS4.0.4.0.XOACNXM_17.0/images/anti_version.txt):
+      • device: xuanyuan (Xiaomi 15 Ultra)
+      • build_number: OS4.0.4.0.XOACNXM (region=cn, profile=x-stable, userdata_version=20261112.0000.00)
+      • anti_version (ARB): 1
+  • Tệp ảnh trong images\: 99 tệp, tổng dung lượng 14.49 GB (15,554,804,914 bytes).
+  • Đối soát D:/mi15ul/xuanyuan_images_OS4.0.4.0.XOACNXM_17.0/flash_all_lock.bat:
+      • Đủ cả 3 script: flash_all_lock.bat, flash_all.bat, flash_all_except_storage.bat.
+      • 52/52 lệnh nạp tệp ảnh trong flash_all_lock.bat đều tồn tại hợp lệ (0 tệp thiếu, 0 tệp 0-byte).
+      • Có sẵn kiểm tra product: xuanyuan, kiểm tra antirollback, crclist, set_active a và fastboot %* oem lock ở cuối.
+
+  ──────
+  Cách chọn trong tool & lưu ý quan trọng trước khi Flash
+
+  1. Trong mi15ul/target/release/android-dashboard.exe → tab Flash & Khóa → chọn tab con ROM Gốc & Khóa Bootloader (không dùng tab Full ROM (Manifest)).
+  2. Bấm Duyệt… chọn thư mục D:\mi15ul\xuanyuan_images_OS4.0.4.0.XOACNXM_17.0 → bấm Kiểm tra thư mục ROM Gốc.
+  3. 2 kiểm tra bắt buộc trước khi chọn chế độ Khóa Bootloader (Clean all & Lock):
+      • Đã tắt Khóa màn hình (về Không có), gỡ toàn bộ tài khoản Google và đăng xuất Mi Account (Tìm thiết bị) trên Xiaomi 15 Ultra để không bị dính FRP      
+      Android 15/17 như 12S Pro.
+      • Đảm bảo phần cứng chiếc Xiaomi 15 Ultra của bạn đúng là bản nội địa Trung Quốc (25010PN30C, hwc=CN) khớp với ROM region=cn này. Khi bạn cắm máy vào   
+      PC, nhắn mình 1 câu nếu muốn mình check nhanh hwc & tài khoản sạch trước khi bấm Flash!
+      lại 1 lần.
+      • (Nếu muốn mình kiểm tra nhanh qua ADB xem hwc=CN và tài khoản/khóa màn hình đã sạch 100% chưa, cứ cắm cáp lúc máy đang bật và nhắn mình nhé.)
+  2. Đưa máy vào chế độ FASTBOOT (bootloader):
+      • Tắt nguồn hoàn toàn → giữ Giảm âm lượng (Vol -) + Nguồn → cắm cáp USB trực tiếp cổng sau main PC → bấm Làm mới thiết bị trong tab Flash & Khóa.
+      • Kiểm tra 3 dòng hiện xanh lá: Product khớp xuanyuan, Anti-Rollback đạt, và Unlocked (Đã mở khóa).
+  3. Chạy Flash:
+      • Chọn chế độ Xóa sạch & Khóa Bootloader (flash_all_lock) (nếu chắc chắn máy phần cứng CN 25010PN30C) → tick ô xác nhận → gõ LOCK → nút Bắt đầu Flash
+      ROM Gốc & Khóa Bootloader sẽ nhấp nháy đỏ sáng lên để bạn bấm và theo dõi tiến độ trực tiếp (tự ghi log đầy đủ trong Audit Log & Mở thư mục Log).

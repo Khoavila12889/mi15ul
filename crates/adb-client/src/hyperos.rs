@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const EMBEDDED_METADATA_TEMPLATE: &str = include_str!("../../../themes/metadata_template.json");
+const EMBEDDED_SYSTEM_LOCALE_JAR: &[u8] = include_bytes!("../../../themes/system-locale.jar");
 
-const THEME_DATA_ROOT: &str = "/sdcard/Android/data/com.android.thememanager/files/MIUI/theme/.data";
+pub(crate) const THEME_DATA_ROOT: &str = "/sdcard/Android/data/com.android.thememanager/files/MIUI/theme/.data";
 const THEME_DATA_CONTENT_PREFIX: &str =
     "/system/../storage/emulated/0/Android/data/com.android.thememanager/files/MIUI/theme/.data/content/theme";
 
@@ -38,28 +39,28 @@ pub struct ThemePreset {
 pub const THEME_CATALOG: &[ThemePreset] = &[
     ThemePreset {
         filename: "MTZOS4.mtz",
-        title: "MTZVN (Chuẩn - Máy thường)",
-        description: "Việt hóa đầy đủ giao diện hệ thống, kể cả ngày giờ màn hình khóa.",
+        title: "MTZVN (Chuẩn - Máy thường, 28 module)",
+        description: "Việt hóa sâu 28 module hệ thống (1.757 chuỗi Cài đặt, 6.010 chuỗi Bảo mật, 2.649 chuỗi SystemUI, Tài khoản Mi, Xiaomi Cloud, Smart Hub...).",
     },
     ThemePreset {
         filename: "MTZOS4_kinhlong.mtz",
-        title: "MTZVN Kính Lỏng",
-        description: "Giữ hiệu ứng kính lỏng; thanh trạng thái và màn hình khóa giữ chữ gốc (không Việt hóa SystemUI).",
+        title: "MTZVN Kính Lỏng (28 module)",
+        description: "Giữ hiệu ứng kính lỏng kèm Việt hóa sâu 28 module Cài đặt, Bảo mật, SystemUI và ứng dụng hệ thống.",
     },
     ThemePreset {
         filename: "MTZOS4_leica_vibrant.mtz",
-        title: "Xiaomi 17 Ultra Leica Vibrant VH",
-        description: "Việt hóa đầy đủ kèm bộ icon và hình nền phong cách Xiaomi Leica Vibrant.",
+        title: "Xiaomi 17 Ultra Leica Vibrant VH (30 module)",
+        description: "Việt hóa sâu 30 module kèm bộ icon, màn hình khóa và hình nền Xiaomi Leica Vibrant.",
     },
     ThemePreset {
         filename: "MTZOS4_fold.mtz",
-        title: "MTZVN Máy Gập (Fold)",
-        description: "Việt hóa đầy đủ như MTZVN, tối ưu riêng cho dòng máy gập Xiaomi Fold.",
+        title: "MTZVN Máy Gập (Fold, 28 module)",
+        description: "Việt hóa sâu 28 module hệ thống như MTZVN, tối ưu riêng cho dòng máy gập Xiaomi Mix Fold.",
     },
     ThemePreset {
         filename: "MTZOS4_fold_kinhlong.mtz",
-        title: "MTZVN Máy Gập Kính Lỏng",
-        description: "Giữ hiệu ứng kính lỏng cho máy gập; thanh trạng thái và màn hình khóa giữ chữ gốc.",
+        title: "MTZVN Máy Gập Kính Lỏng (28 module)",
+        description: "Giữ hiệu ứng kính lỏng cho máy gập kèm Việt hóa sâu 28 module Cài đặt & hệ thống.",
     },
 ];
 
@@ -97,7 +98,7 @@ pub const NOTIFICATION_APPS: &[NotificationAppPreset] = &[
         default_selected: true,
     },
     NotificationAppPreset {
-        package: "vn.vneid",
+        package: "com.vnid",
         name: "VNeID (Định danh điện tử)",
         category: "Định danh & Công",
         default_selected: true,
@@ -235,8 +236,20 @@ pub const NOTIFICATION_APPS: &[NotificationAppPreset] = &[
         default_selected: true,
     },
     NotificationAppPreset {
+        package: "com.vib.max",
+        name: "MyVIB / VIB Max",
+        category: "Ngân hàng & Ví",
+        default_selected: true,
+    },
+    NotificationAppPreset {
         package: "com.vib.myvib2",
-        name: "MyVIB 2.0",
+        name: "MyVIB 2.0 (cũ)",
+        category: "Ngân hàng & Ví",
+        default_selected: true,
+    },
+    NotificationAppPreset {
+        package: "com.beeasy.toppay",
+        name: "ShopeePay",
         category: "Ngân hàng & Ví",
         default_selected: true,
     },
@@ -278,9 +291,33 @@ pub const NOTIFICATION_APPS: &[NotificationAppPreset] = &[
     },
     NotificationAppPreset {
         package: "com.shopee.vn",
-        name: "Shopee VN",
-        category: "Tiện ích",
-        default_selected: false,
+        name: "Shopee",
+        category: "Mua sắm & Tiện ích",
+        default_selected: true,
+    },
+    NotificationAppPreset {
+        package: "com.chotot.vn",
+        name: "Chợ Tốt",
+        category: "Mua sắm & Tiện ích",
+        default_selected: true,
+    },
+    NotificationAppPreset {
+        package: "com.huami.watch.hmwatchmanager",
+        name: "Zepp (Amazfit)",
+        category: "Đồng hồ & Nhà thông minh",
+        default_selected: true,
+    },
+    NotificationAppPreset {
+        package: "com.mm.android.smartlifeiot",
+        name: "Smart Life / IMOU",
+        category: "Đồng hồ & Nhà thông minh",
+        default_selected: true,
+    },
+    NotificationAppPreset {
+        package: "com.xiaomi.smarthome",
+        name: "Mi Home",
+        category: "Đồng hồ & Nhà thông minh",
+        default_selected: true,
     },
     NotificationAppPreset {
         package: "com.grabtaxi.passenger",
@@ -1069,7 +1106,26 @@ impl DeepRemovalMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Kết quả xử lý của TỪNG package trong một đợt debloat. `DebloatReport`
+/// chỉ giữ số đếm tổng; danh sách này cho phép phía giao diện ghi audit log
+/// theo từng package (gỡ / tắt / đóng băng bằng tier nào).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebloatOutcome {
+    /// Đã gỡ cho User 0 (pm uninstall thành công ở một trong các tier gỡ).
+    Removed,
+    /// Đã vô hiệu hóa (pm disable-user / pm disable).
+    Disabled,
+    /// Đã đóng băng (pm suspend / pm hide).
+    Frozen,
+    /// Package vốn đã không còn cài cho User 0.
+    AlreadyRemoved,
+    /// Bỏ qua do bảo vệ hệ thống (gói lõi / IME / launcher đang dùng).
+    SkippedProtected,
+    /// Mọi tier đều thất bại (hoặc tên package không hợp lệ).
+    Failed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DebloatReport {
     pub uninstalled: usize,
     pub disabled: usize,
@@ -1077,12 +1133,24 @@ pub struct DebloatReport {
     pub already_removed: usize,
     pub skipped_protected: usize,
     pub failed: usize,
+    /// Kết quả theo từng package, theo đúng thứ tự đã xử lý.
+    pub outcomes: Vec<(String, DebloatOutcome)>,
 }
 
 impl DebloatReport {
     pub fn ok_total(&self) -> usize {
         self.uninstalled + self.disabled + self.frozen
     }
+}
+
+/// Kết quả một đợt khôi phục package (`restore_packages`): số đếm tổng kèm
+/// kết quả theo từng package để phía giao diện ghi audit log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoreReport {
+    pub ok: usize,
+    pub fail: usize,
+    /// `(package, thành công?)` theo đúng thứ tự đã xử lý.
+    pub outcomes: Vec<(String, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1368,7 +1436,7 @@ pub fn resolve_adb_verified(adb_bin: Option<&str>) -> String {
     crate::flash::resolve_adb(adb_bin)
 }
 
-fn run_command_capture(program: &str, args: &[String], timeout: Duration) -> Result<(bool, String), String> {
+pub(crate) fn run_command_capture(program: &str, args: &[String], timeout: Duration) -> Result<(bool, String), String> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -1431,7 +1499,7 @@ fn run_command_capture(program: &str, args: &[String], timeout: Duration) -> Res
     Ok((status.success(), combined))
 }
 
-fn run_adb_shell(adb: &str, serial: &str, script: &str, timeout: Duration) -> Result<(bool, String), String> {
+pub(crate) fn run_adb_shell(adb: &str, serial: &str, script: &str, timeout: Duration) -> Result<(bool, String), String> {
     let args = vec![
         "-s".to_string(),
         serial.to_string(),
@@ -1441,7 +1509,7 @@ fn run_adb_shell(adb: &str, serial: &str, script: &str, timeout: Duration) -> Re
     run_command_capture(adb, &args, timeout)
 }
 
-fn run_adb_push(adb: &str, serial: &str, local: &Path, remote: &str, timeout: Duration) -> Result<(bool, String), String> {
+pub(crate) fn run_adb_push(adb: &str, serial: &str, local: &Path, remote: &str, timeout: Duration) -> Result<(bool, String), String> {
     let local_str = local
         .to_str()
         .ok_or_else(|| format!("Đường dẫn không hợp lệ: {}", local.display()))?
@@ -1478,7 +1546,7 @@ pub fn is_valid_locale_tag(tag: &str) -> bool {
     !tag.is_empty() && tag.len() <= 120 && re.is_match(tag)
 }
 
-fn safe_serial(serial: &str) -> String {
+pub(crate) fn safe_serial(serial: &str) -> String {
     serial
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
@@ -1505,7 +1573,7 @@ fn save_backup(backups_dir: &Path, serial: &str, data: &DeviceBackup) {
     }
 }
 
-fn now_timestamp_label() -> String {
+pub(crate) fn now_timestamp_label() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -1513,7 +1581,7 @@ fn now_timestamp_label() -> String {
     secs.to_string()
 }
 
-fn get_setting(adb: &str, serial: &str, namespace: &str, key: &str) -> String {
+pub(crate) fn get_setting(adb: &str, serial: &str, namespace: &str, key: &str) -> String {
     let cmd = format!("settings get {namespace} {key}");
     match run_adb_shell(adb, serial, &cmd, Duration::from_secs(10)) {
         Ok((true, out)) => {
@@ -1810,6 +1878,96 @@ pub fn get_locale_status(adb_bin: Option<&str>, serial: &str, backups_dir: &Path
     }
 }
 
+fn sync_per_app_locales(adb: &str, serial: &str, enable_vi: bool, on_log: &mut impl FnMut(String)) {
+    let script = if enable_vi {
+        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.miui.gallery com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; ok=0; for p in $pkgs; do (cmd locale set-app-locales "$p" --locales vi-VN,en-US >/dev/null 2>&1 || cmd locale set-app-locales "$p" --locales vi-VN >/dev/null 2>&1) && ok=$((ok+1)); done; echo LOCALE_APPS_OK=$ok"#
+    } else {
+        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.miui.gallery com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; for p in $pkgs; do cmd locale set-app-locales "$p" --locales default >/dev/null 2>&1 || cmd locale set-app-locales "$p" >/dev/null 2>&1 || true; done; echo LOCALE_APPS_CLEARED"#
+    };
+    if let Ok((_, out)) = run_adb_shell(adb, serial, script, Duration::from_secs(45)) {
+        if enable_vi {
+            if let Some(cnt_str) = out
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("LOCALE_APPS_OK="))
+            {
+                if let Ok(cnt) = cnt_str.trim().parse::<usize>() {
+                    if cnt > 0 {
+                        on_log(format!(
+                            "[Locale] Đã khóa Tiếng Việt bền vững (per-app + Cài đặt) cho {cnt} ứng dụng qua cmd locale."
+                        ));
+                    }
+                }
+            }
+        } else if out.contains("LOCALE_APPS_CLEARED") {
+            on_log("[Locale] Đã xóa ghi đè ngôn ngữ riêng của ứng dụng (per-app).".into());
+        }
+    }
+}
+
+/// Invokes `IActivityManager.updatePersistentConfiguration(Configuration)` with
+/// `userSetLocale = true` via `app_process` and immediately removes the temporary
+/// 3.8 KB helper JAR from `/data/local/tmp/`. Without this, `ActivityManagerService`
+/// keeps `mGlobalConfiguration` as `en-US` and resets `com.android.settings` back to
+/// English whenever a configuration change or process restart happens.
+pub(crate) fn apply_persistent_activity_locale(
+    adb: &str,
+    serial: &str,
+    locale_tag: &str,
+    on_log: &mut impl FnMut(String),
+) -> bool {
+    let primary = locale_tag
+        .split(',')
+        .next()
+        .unwrap_or(locale_tag)
+        .trim()
+        .replace('_', "-");
+    if primary.is_empty() || !is_valid_locale_tag(&primary) {
+        return false;
+    }
+    let Ok(temp_dir) = new_temp_dir("sys_locale_jar") else {
+        return false;
+    };
+    let _guard = TempDirGuard(temp_dir.clone());
+    let local_jar = temp_dir.join("system-locale.jar");
+    if fs::write(&local_jar, EMBEDDED_SYSTEM_LOCALE_JAR).is_err() {
+        return false;
+    }
+    let remote_jar = "/data/local/tmp/tpm_system_locale.jar";
+    let Ok((push_ok, _)) =
+        run_adb_push(adb, serial, &local_jar, remote_jar, Duration::from_secs(20))
+    else {
+        return false;
+    };
+    if !push_ok {
+        return false;
+    }
+    let cmd = format!(
+        "cmd appops set com.android.shell WRITE_SETTINGS allow >/dev/null 2>&1 || true; \
+         CLASSPATH='{remote_jar}' app_process /system/bin SystemLocale '{primary}' 2>&1; \
+         rc=$?; rm -f '{remote_jar}'; exit $rc"
+    );
+    match run_adb_shell(adb, serial, &cmd, Duration::from_secs(25)) {
+        Ok((_, out)) => {
+            let verified = out.contains("SYSTEM_LOCALE_VERIFIED=true");
+            if verified {
+                on_log(format!(
+                    "[ActivityManager] Đã khóa cấu hình ngôn ngữ hệ thống bền vững (userSetLocale=true, mGlobalConfiguration={primary}) và dọn sạch file tạm."
+                ));
+            }
+            verified
+        }
+        Err(_) => {
+            let _ = run_adb_shell(
+                adb,
+                serial,
+                &format!("rm -f '{remote_jar}'"),
+                Duration::from_secs(10),
+            );
+            false
+        }
+    }
+}
+
 pub fn set_system_locale(
     adb_bin: Option<&str>,
     serial: &str,
@@ -1835,6 +1993,7 @@ pub fn set_system_locale(
         ));
     }
 
+    let am_verified = apply_persistent_activity_locale(&adb, serial, &tag, &mut on_log);
     let (ok, out) = run_adb_shell(
         &adb,
         serial,
@@ -1842,9 +2001,19 @@ pub fn set_system_locale(
         Duration::from_secs(15),
     )?;
     let after = get_setting(&adb, serial, "system", "system_locales");
-    if ok && after == tag {
+    if (ok && after == tag) || am_verified {
+        let enable_vi = tag.to_ascii_lowercase().starts_with("vi");
+        sync_per_app_locales(&adb, serial, enable_vi, &mut on_log);
+        let _ = run_adb_shell(
+            &adb,
+            serial,
+            "am force-stop com.android.settings >/dev/null 2>&1 || true",
+            Duration::from_secs(10),
+        );
+        let eff = if after.is_empty() { tag.as_str() } else { after.as_str() };
         let msg = format!(
-            "Đã đặt system_locales = '{after}'. Khởi động lại máy hoặc nạp Theme MTZ để Việt hóa sâu hơn."
+            "Đã đặt system_locales = '{eff}' (ActivityManager userSetLocale={}). Nạp Theme MTZ rồi bấm Khóa chống hoàn tác DRM để giữ Tiếng Việt Cài đặt bền vững.",
+            if am_verified { "OK" } else { "fallback" }
         );
         on_log(msg.clone());
         Ok(msg)
@@ -1873,6 +2042,12 @@ pub fn restore_locale_backup(
     let orig = backup
         .locale_original
         .ok_or_else(|| "Chưa có bản sao lưu ngôn ngữ gốc cho thiết bị này.".to_string())?;
+    let restore_tag = if orig.trim().is_empty() {
+        "en-US"
+    } else {
+        orig.trim()
+    };
+    let _ = apply_persistent_activity_locale(&adb, serial, restore_tag, &mut on_log);
     let cmd = if orig.is_empty() {
         "settings delete system system_locales".to_string()
     } else {
@@ -1880,6 +2055,13 @@ pub fn restore_locale_backup(
     };
     let (ok, out) = run_adb_shell(&adb, serial, &cmd, Duration::from_secs(15))?;
     if ok {
+        sync_per_app_locales(&adb, serial, false, &mut on_log);
+        let _ = run_adb_shell(
+            &adb,
+            serial,
+            "am force-stop com.android.settings >/dev/null 2>&1 || true",
+            Duration::from_secs(10),
+        );
         let msg = format!(
             "Đã khôi phục system_locales về '{}'.",
             if orig.is_empty() { "(mặc định ROM)" } else { &orig }
@@ -1897,7 +2079,7 @@ pub fn restore_locale_backup(
 // Feature 2B: MTZ Packager & Deployer (exact defpackage.d6 + defpackage.lstate)
 // ---------------------------------------------------------------------------
 
-struct TempDirGuard(PathBuf);
+pub(crate) struct TempDirGuard(pub(crate) PathBuf);
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
@@ -1905,7 +2087,7 @@ impl Drop for TempDirGuard {
     }
 }
 
-fn new_temp_dir(prefix: &str) -> Result<PathBuf, String> {
+pub(crate) fn new_temp_dir(prefix: &str) -> Result<PathBuf, String> {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -1916,7 +2098,12 @@ fn new_temp_dir(prefix: &str) -> Result<PathBuf, String> {
 }
 
 fn localized_str(v: &str) -> Value {
-    json!({ "fallback": v, "zh_CN": v })
+    json!({
+        "fallback": v,
+        "zh_CN": v,
+        "en_US": v,
+        "vi_VN": v,
+    })
 }
 
 fn localized_list(items: &[String]) -> Value {
@@ -1938,6 +2125,7 @@ fn res_ref(local_id: &str, resource_code: &str) -> Value {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_common_meta(
     obj: &mut Value,
     platform: i64,
@@ -1948,24 +2136,33 @@ fn apply_common_meta(
     local_id: &str,
     file_hash: &str,
     size: u64,
+    is_third_parties: bool,
+    miui_adapter_version: &str,
 ) {
+    let eff_platform = platform.max(17);
+    let eff_adapter = match miui_adapter_version.trim().parse::<f64>() {
+        Ok(v) if v >= 3.2 => miui_adapter_version.trim(),
+        _ => "3.3",
+    };
     if let Some(map) = obj.as_object_mut() {
         map.insert("localId".into(), json!(local_id));
         map.insert("hash".into(), json!(file_hash));
         map.insert("size".into(), json!(size));
-        map.insert("platform".into(), json!(platform));
+        map.insert("platform".into(), json!(eff_platform));
         map.insert("authors".into(), localized_str(author));
         map.insert("designers".into(), localized_str(designer));
         map.insert("titles".into(), localized_str(title));
         map.insert("descriptions".into(), localized_str(description));
+        map.insert("isThirdParties".into(), json!(is_third_parties));
+        map.insert("miuiAdapterVersion".into(), json!(eff_adapter));
     }
 }
 
-fn map_module_name(name: &str) -> &str {
+fn map_module_name<'a>(name: &'a str, raw_names: &HashSet<String>) -> &'a str {
     match name {
-        "com.miui.home" => "launcher",
-        "com.android.systemui" => "statusbar",
-        "com.android.contacts" => "contact",
+        "com.miui.home" if !raw_names.contains("launcher") => "launcher",
+        "com.android.systemui" if !raw_names.contains("statusbar") => "statusbar",
+        "com.android.contacts" if !raw_names.contains("contact") => "contact",
         other => other,
     }
 }
@@ -1977,7 +2174,7 @@ fn is_valid_segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-fn validate_archive_entries(mtz_path: &Path) -> Result<(), String> {
+pub(crate) fn validate_archive_entries(mtz_path: &Path) -> Result<(), String> {
     let mtz_str = mtz_path
         .to_str()
         .ok_or("Đường dẫn MTZ không phải Unicode hợp lệ.")?
@@ -2021,7 +2218,7 @@ fn validate_archive_entries(mtz_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn extract_archive(mtz_path: &Path, dest_dir: &Path) -> Result<(), String> {
+pub(crate) fn extract_archive(mtz_path: &Path, dest_dir: &Path) -> Result<(), String> {
     let mtz_str = mtz_path
         .to_str()
         .ok_or("Đường dẫn MTZ không phải Unicode hợp lệ.")?
@@ -2049,7 +2246,7 @@ fn extract_archive(mtz_path: &Path, dest_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn unescape_xml(s: &str) -> String {
+pub(crate) fn unescape_xml(s: &str) -> String {
     s.replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -2057,7 +2254,7 @@ fn unescape_xml(s: &str) -> String {
         .replace("&apos;", "'")
 }
 
-fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+pub(crate) fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
     let pat = format!(r"(?s)<{tag}\b[^>]*>(.*?)</{tag}>");
     let re = Regex::new(&pat).ok()?;
     let cap = re.captures(xml)?;
@@ -2175,20 +2372,28 @@ pub fn prepare_mtz_stage(
     }
     let desc_str = String::from_utf8_lossy(&desc_bytes);
 
+    let mtz_stem = mtz_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let theme_cfg = crate::hyperos_vi::load_theme_config(
+        template_path_opt.and_then(|p| p.parent()),
+        mtz_stem,
+    );
+
     let title_raw = extract_xml_tag(&desc_str, "title").unwrap_or_default();
     let title = {
         let t = truncate_chars(title_raw.trim(), 200);
-        if t.is_empty() { "Chủ đề MTZ".to_string() } else { t }
+        if !t.is_empty() {
+            t
+        } else if !theme_cfg.title.is_empty() {
+            truncate_chars(&theme_cfg.title, 200)
+        } else {
+            "Chủ đề MTZ".to_string()
+        }
     };
-    let author = truncate_chars(
-        extract_xml_tag(&desc_str, "author").unwrap_or_default().trim(),
-        120,
-    );
-    let designer_raw = truncate_chars(
-        extract_xml_tag(&desc_str, "designer").unwrap_or_default().trim(),
-        120,
-    );
-    let designer = if designer_raw.is_empty() { author.clone() } else { designer_raw };
+    let author = truncate_chars(theme_cfg.author.trim(), 120);
+    let designer = truncate_chars(theme_cfg.designer.trim(), 120);
     let description = truncate_chars(
         extract_xml_tag(&desc_str, "description").unwrap_or_default().trim(),
         4000,
@@ -2196,11 +2401,15 @@ pub fn prepare_mtz_stage(
     let ui_version = extract_xml_tag(&desc_str, "uiVersion")
         .and_then(|s| s.trim().parse::<i64>().ok())
         .filter(|&v| (1..1000).contains(&v))
-        .unwrap_or(17);
+        .unwrap_or(theme_cfg.ui_version)
+        .max(17);
+    let adapter_version = extract_xml_tag(&desc_str, "miuiAdapterVersion")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| theme_cfg.miui_adapter_version.clone());
 
     // Collect root-level modules & preview/ files
-    let mut modules: Vec<(String, PathBuf)> = Vec::new();
-    let mut seen_mapped = HashSet::new();
+    let mut raw_files: Vec<(String, PathBuf)> = Vec::new();
+    let mut raw_names: HashSet<String> = HashSet::new();
     let top_entries = fs::read_dir(&unpack_dir).map_err(|e| format!("Không đọc thư mục giải nén: {e}"))?;
     for entry in top_entries {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -2217,12 +2426,18 @@ pub fn prepare_mtz_stage(
             if fsize > MAX_ENTRY_BYTES {
                 return Err(format!("Tệp trong MTZ quá lớn: {fname}"));
             }
-            let mapped = map_module_name(&fname).to_string();
-            if !seen_mapped.insert(mapped.clone()) {
-                return Err(format!("Tên module bị trùng sau khi ánh xạ: {mapped}"));
-            }
-            modules.push((mapped, path));
+            raw_names.insert(fname.clone());
+            raw_files.push((fname, path));
         }
+    }
+    let mut modules: Vec<(String, PathBuf)> = Vec::new();
+    let mut seen_mapped = HashSet::new();
+    for (fname, path) in raw_files {
+        let mapped = map_module_name(&fname, &raw_names).to_string();
+        if !seen_mapped.insert(mapped.clone()) {
+            return Err(format!("Tên module bị trùng sau khi ánh xạ: {mapped}"));
+        }
+        modules.push((mapped, path));
     }
     if modules.is_empty() {
         return Err("MTZ không chứa module nào có thể nạp.".into());
@@ -2276,6 +2491,8 @@ pub fn prepare_mtz_stage(
         &theme_uuid,
         &mtz_sha1,
         mtz_size,
+        theme_cfg.is_third_parties,
+        &adapter_version,
     );
     if let Some(m) = theme_meta.as_object_mut() {
         m.insert(
@@ -2320,6 +2537,8 @@ pub fn prepare_mtz_stage(
             &mod_uuid,
             &mod_sha1,
             mod_bytes.len() as u64,
+            theme_cfg.is_third_parties,
+            &adapter_version,
         );
         if let Some(m) = mod_meta.as_object_mut() {
             m.insert("parentResources".into(), json!([res_ref(&theme_uuid, "theme")]));
@@ -2469,28 +2688,30 @@ pub fn open_theme_apply_screen(
     mut on_log: impl FnMut(String),
 ) -> bool {
     let adb = resolve_adb_verified(adb_bin);
-    let cmd = format!(
-        "am start -S --user 0 -a android.intent.action.VIEW \
-         -n com.android.thememanager/.module.detail.view.ThemeDetailActivity \
-         -d 'ViewLocalResource://view.local.resource#{theme_uuid}' \
-         --es REQUEST_RESOURCE_CODE theme --ei REQUEST_SOURCE_TYPE 1"
-    );
-    match run_adb_shell(&adb, serial, &cmd, Duration::from_secs(20)) {
-        Ok((ok, out)) if ok && !out.contains("Error") && !out.contains("Exception") => {
-            on_log("Đã mở trang chi tiết Theme trên điện thoại — hãy bấm nút [Áp dụng] thủ công trên màn hình.".into());
-            true
-        }
-        Ok((_, out)) => {
-            on_log(format!(
-                "Cảnh báo: không mở thẳng được ThemeDetailActivity ({out}). Hãy mở ứng dụng Chủ đề (Themes) trên điện thoại để áp dụng."
-            ));
-            false
-        }
-        Err(e) => {
-            on_log(format!("Cảnh báo khi mở ThemeDetailActivity: {e}"));
-            false
+    let guard = get_theme_guard_status(Some(&adb), serial);
+    if guard.frozen || guard.locked {
+        let _ = unlock_theme_manager(Some(&adb), serial, |m| on_log(m));
+        on_log("Đã tự mở lại app Chủ đề trước khi mở màn hình Áp dụng.".into());
+    }
+    for activity in [
+        "com.android.thememanager/.module.detail.view.ThemeDetailActivity",
+        "com.android.thememanager/.activity.ThemeDetailActivity",
+    ] {
+        let cmd = format!(
+            "am start -S --user 0 -a android.intent.action.VIEW \
+             -n {activity} \
+             -d 'ViewLocalResource://view.local.resource#{theme_uuid}' \
+             --es REQUEST_RESOURCE_CODE theme --ei REQUEST_SOURCE_TYPE 1 --ez REQUEST_APPLY_EVENT true"
+        );
+        if let Ok((ok, out)) = run_adb_shell(&adb, serial, &cmd, Duration::from_secs(20)) {
+            if ok && !out.contains("Error") && !out.contains("Exception") {
+                on_log("Đã mở trang chi tiết Theme trên điện thoại (kèm cờ REQUEST_APPLY_EVENT) — hãy bấm xác nhận [Áp dụng] trên màn hình rồi quay lại đây bấm Khóa DRM.".into());
+                return true;
+            }
         }
     }
+    on_log("Cảnh báo: không mở thẳng được trang chi tiết Theme. Hãy mở app Chủ đề (Themes) trên điện thoại -> Chủ đề của tôi -> chọn MTZVN để bấm [Áp dụng].".into());
+    false
 }
 
 pub fn deploy_mtz_via_adb(
@@ -2503,6 +2724,10 @@ pub fn deploy_mtz_via_adb(
     mut on_log: impl FnMut(String),
 ) -> Result<StagedMtz, String> {
     let adb = resolve_adb_verified(adb_bin);
+    if get_theme_guard_status(Some(&adb), serial).frozen {
+        let _ = unlock_theme_manager(Some(&adb), serial, |m| on_log(m));
+        on_log("Đã tự mở khóa app Chủ đề trước khi nạp tệp .mrm/.mrc.".into());
+    }
     let temp_root = new_temp_dir("mtz_pc_root")?;
     let _guard = TempDirGuard(temp_root.clone());
 
@@ -2614,6 +2839,303 @@ pub fn deploy_mtz_via_adb(
         self::open_theme_apply_screen(Some(&adb), serial, uid, |m| on_log(m));
     }
     Ok(staged)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ThemeGuardStatus {
+    pub locked: bool,
+    pub frozen: bool,
+    pub state_label: String,
+    pub active_overlay_count: usize,
+    pub settings_overlay_active: bool,
+    pub system_drm_alarm_active: bool,
+    pub next_drm_check_hint: String,
+}
+
+pub fn parse_package_uid(raw: &str) -> Option<String> {
+    let re = Regex::new(r"(?:uid:|appId=)(\d+)").ok()?;
+    re.captures(raw)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+}
+
+pub fn parse_system_drm_alarm(raw: &str) -> (bool, String) {
+    if !raw.contains("CHECK_TIME_UP") {
+        return (false, String::new());
+    }
+
+    let mut when_token: Option<String> = None;
+    let mut repeat_hours: u64 = 8;
+
+    for line in raw.lines() {
+        for key in ["origWhen=", "whenElapsed="] {
+            if when_token.is_none() {
+                if let Some(idx) = line.find(key) {
+                    let rest = &line[idx + key.len()..];
+                    let tok = rest.split_whitespace().next().unwrap_or("").trim();
+                    if tok.starts_with('+') || tok.starts_with('-') {
+                        let clean = if let Some(m_idx) = tok.find('m') {
+                            // Keep e.g. "+6h30m" from "+6h30m0s371ms" when it's not "...ms"
+                            if tok[m_idx..].starts_with("ms") {
+                                tok.to_string()
+                            } else {
+                                tok[..=m_idx].to_string()
+                            }
+                        } else {
+                            tok.to_string()
+                        };
+                        when_token = Some(clean);
+                    }
+                }
+            }
+        }
+        if let Some(idx) = line.find("repeatInterval=") {
+            let rest = &line[idx + "repeatInterval=".len()..];
+            if let Ok(ms) = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .parse::<u64>()
+            {
+                if ms >= 3_600_000 {
+                    repeat_hours = ms / 3_600_000;
+                }
+            }
+        }
+    }
+
+    let hint = match when_token {
+        Some(w) => format!("~{w} (chu kỳ {repeat_hours}h, system_server)"),
+        None => format!("chu kỳ {repeat_hours}h (system_server)"),
+    };
+    (true, hint)
+}
+
+pub fn get_theme_guard_status(adb_bin: Option<&str>, serial: &str) -> ThemeGuardStatus {
+    let adb = resolve_adb_verified(adb_bin);
+    let script = concat!(
+        "echo DIS=$(pm list packages -d --user 0 com.android.thememanager 2>/dev/null); ",
+        "dumpsys package com.android.thememanager 2>/dev/null | grep -E 'enabled=|suspended=' | head -n 1; ",
+        "echo OPS=$(cmd appops get com.android.thememanager RUN_ANY_IN_BACKGROUND 2>/dev/null); ",
+        "echo OVL=$(find /data/system/theme -maxdepth 2 -type f ! -path '*/.runtime/*' ! -path '*/rights/*' 2>/dev/null | wc -l); ",
+        "if test -s /data/system/theme/com.android.settings; then echo SET_OVL=1; else echo SET_OVL=0; fi; ",
+        "echo DRM_BEGIN; dumpsys alarm 2>/dev/null | grep -B1 -A4 'CHECK_TIME_UP' | head -n 12; echo DRM_END"
+    );
+    let out = run_adb_shell(&adb, serial, script, Duration::from_secs(15))
+        .ok()
+        .map(|(_, o)| o)
+        .unwrap_or_default();
+
+    let mut frozen = false;
+    let mut bg_blocked = false;
+    let mut overlay_count = 0usize;
+    let mut settings_overlay_active = false;
+    let mut in_drm = false;
+    let mut drm_lines = Vec::new();
+
+    for line in out.lines() {
+        let trimmed = line.trim();
+        if trimmed == "DRM_BEGIN" {
+            in_drm = true;
+            continue;
+        }
+        if trimmed == "DRM_END" {
+            in_drm = false;
+            continue;
+        }
+        if in_drm {
+            drm_lines.push(line);
+            continue;
+        }
+
+        let low = trimmed.to_ascii_lowercase();
+        if let Some(rest) = trimmed.strip_prefix("DIS=") {
+            if rest.contains("com.android.thememanager") {
+                frozen = true;
+            }
+        } else if low.contains("suspended=true")
+            || low.contains("enabled=2")
+            || low.contains("enabled=3")
+            || low.contains("enabled=4")
+        {
+            frozen = true;
+        } else if let Some(rest) = trimmed.strip_prefix("OPS=") {
+            let rlow = rest.to_ascii_lowercase();
+            if rlow.contains("ignore") || rlow.contains("deny") {
+                bg_blocked = true;
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("OVL=") {
+            if let Ok(n) = rest.trim().parse::<usize>() {
+                overlay_count = n;
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("SET_OVL=") {
+            settings_overlay_active = rest.trim() == "1";
+        }
+    }
+
+    let (system_drm_alarm_active, next_drm_check_hint) =
+        parse_system_drm_alarm(&drm_lines.join("\n"));
+
+    let locked = frozen || bg_blocked;
+    let state_label = if frozen {
+        "Đã khóa cứng & đóng băng Chủ đề (chặn CHECK_TIME_UP đánh thức ThemeManager)".to_string()
+    } else if bg_blocked {
+        if system_drm_alarm_active {
+            "Đã chặn nền Chủ đề (nên bật Đóng băng để chặn CHECK_TIME_UP 8h/lần)".to_string()
+        } else {
+            "Đã chặn chạy nền & mạng DRM".to_string()
+        }
+    } else {
+        "Đang mở (dễ tự hoàn tác Cài đặt về Tiếng Anh sau 30–60 phút)".to_string()
+    };
+
+    ThemeGuardStatus {
+        locked,
+        frozen,
+        state_label,
+        active_overlay_count: overlay_count,
+        settings_overlay_active,
+        system_drm_alarm_active,
+        next_drm_check_hint,
+    }
+}
+
+pub fn lock_theme_anti_revert(
+    adb_bin: Option<&str>,
+    serial: &str,
+    freeze_manager: bool,
+    mut on_log: impl FnMut(String),
+) -> Result<String, String> {
+    let adb = resolve_adb_verified(adb_bin);
+    let pre = get_theme_guard_status(Some(&adb), serial);
+    if pre.active_overlay_count == 0 {
+        let msg = "Chưa phát hiện tệp overlay Việt hóa nào trong /data/system/theme/ (0 tệp). Hãy bấm nút [Áp dụng] Theme trên màn hình điện thoại trước, đợi áp dụng xong 100% rồi mới bấm Khóa chống quay về Tiếng Anh!".to_string();
+        on_log(msg.clone());
+        return Err(msg);
+    }
+    if !pre.settings_overlay_active {
+        on_log("[Cảnh báo] Chưa thấy /data/system/theme/com.android.settings — hãy chắc chắn bạn đã bấm [Áp dụng] đúng gói MTZ Việt hóa trên điện thoại!".into());
+    }
+
+    let uid_raw = run_adb_shell(
+        &adb,
+        serial,
+        "cmd package list packages -U com.android.thememanager 2>/dev/null | grep '^package:com\\.android\\.thememanager '; dumpsys package com.android.thememanager 2>/dev/null | grep -m1 appId=; cat /proc/uptime 2>/dev/null | awk '{print \"UPTIME_SEC=\" int($1)}'",
+        Duration::from_secs(10),
+    )
+    .ok()
+    .map(|(_, o)| o)
+    .unwrap_or_default();
+    let uid = parse_package_uid(&uid_raw);
+    if let Some(up_str) = uid_raw
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("UPTIME_SEC="))
+    {
+        if let Ok(up_sec) = up_str.trim().parse::<u64>() {
+            if up_sec < 1800 {
+                let remain_min = (1800 - up_sec).div_ceil(60);
+                on_log(format!(
+                    "[Lưu ý mốc 30 phút sau khởi động] Máy mới khởi động được {} phút (còn ~{remain_min} phút tới mốc CHECK_TIME_UP đầu tiên ở boot+30p). Tool sẽ đóng băng Chủ đề & khóa ActivityManager locale để ngăn bị reset.",
+                    up_sec / 60
+                ));
+            }
+        }
+    }
+
+    let mut cmds = vec![
+        "settings put secure sync_theme 0 >/dev/null 2>&1 || true".to_string(),
+        "settings put system cloud_theme_sync 0 >/dev/null 2>&1 || true".to_string(),
+        "cmd jobscheduler cancel -u 0 com.android.thememanager >/dev/null 2>&1 || true".to_string(),
+        "cmd jobscheduler cancel -u 0 com.miui.themestore >/dev/null 2>&1 || true".to_string(),
+        "for op in RUN_IN_BACKGROUND RUN_ANY_IN_BACKGROUND WAKE_LOCK START_FOREGROUND 10008; do cmd appops set com.android.thememanager $op ignore >/dev/null 2>&1 || true; cmd appops set com.miui.themestore $op ignore >/dev/null 2>&1 || true; done".to_string(),
+        "am set-standby-bucket --user 0 com.android.thememanager restricted >/dev/null 2>&1 || am set-standby-bucket --user 0 com.android.thememanager rare >/dev/null 2>&1 || true".to_string(),
+        "am set-standby-bucket --user 0 com.miui.themestore restricted >/dev/null 2>&1 || am set-standby-bucket --user 0 com.miui.themestore rare >/dev/null 2>&1 || true".to_string(),
+        "rm -rf /data/system/theme/.runtime/* >/dev/null 2>&1 || true".to_string(),
+    ];
+    if let Some(ref u) = uid {
+        cmds.push(format!(
+            "cmd netpolicy add restrict-background-blacklist {u} >/dev/null 2>&1 || true"
+        ));
+    }
+    cmds.push("am force-stop com.android.thememanager >/dev/null 2>&1 || true".to_string());
+    cmds.push("am force-stop com.miui.themestore >/dev/null 2>&1 || true".to_string());
+    if freeze_manager {
+        cmds.push(
+            "pm disable-user --user 0 com.android.thememanager >/dev/null 2>&1 || pm suspend --user 0 com.android.thememanager >/dev/null 2>&1 || true".to_string(),
+        );
+        cmds.push(
+            "pm disable-user --user 0 com.miui.themestore >/dev/null 2>&1 || pm suspend --user 0 com.miui.themestore >/dev/null 2>&1 || true".to_string(),
+        );
+        cmds.push(
+            "cmd app_hibernation set-state com.android.thememanager true >/dev/null 2>&1 || true".to_string(),
+        );
+    }
+    cmds.push("cmd locale set-app-locales com.android.settings --locales vi-VN,en-US >/dev/null 2>&1 || true".to_string());
+    cmds.push("am force-stop com.android.settings >/dev/null 2>&1 || true".to_string());
+
+    let _ = run_adb_shell(&adb, serial, &cmds.join("; "), Duration::from_secs(25))?;
+    let _ = apply_persistent_activity_locale(&adb, serial, "vi-VN", &mut on_log);
+    on_log("[Theme Guard] Đã hủy job nền, chặn AppOps (RUN_ANY_IN_BACKGROUND/WAKE_LOCK/AUTO_START), tắt đồng bộ Cloud Theme và làm mới Cài đặt (com.android.settings).".into());
+    if let Some(u) = uid {
+        on_log(format!("[Theme Guard] Đã chặn mạng nền (restrict-background-blacklist) cho UID {u}."));
+    }
+
+    let st = get_theme_guard_status(Some(&adb), serial);
+    if st.locked {
+        let msg = format!(
+            "Đã bật khóa chống quay về Tiếng Anh: {} (overlay đang giữ: {} tệp, Cài đặt={}).",
+            st.state_label,
+            st.active_overlay_count,
+            if st.settings_overlay_active { "Đã Việt hóa" } else { "Chưa thấy overlay" }
+        );
+        on_log(msg.clone());
+        Ok(msg)
+    } else {
+        let err = "Không thể khóa/chặn chạy nền app Chủ đề (ROM từ chối cả disable-user, suspend và appops).".to_string();
+        on_log(err.clone());
+        Err(err)
+    }
+}
+
+pub fn unlock_theme_manager(
+    adb_bin: Option<&str>,
+    serial: &str,
+    mut on_log: impl FnMut(String),
+) -> Result<String, String> {
+    let adb = resolve_adb_verified(adb_bin);
+    let uid_raw = run_adb_shell(
+        &adb,
+        serial,
+        "cmd package list packages -U com.android.thememanager 2>/dev/null | grep '^package:com\\.android\\.thememanager '; dumpsys package com.android.thememanager 2>/dev/null | grep -m1 appId=",
+        Duration::from_secs(10),
+    )
+    .ok()
+    .map(|(_, o)| o)
+    .unwrap_or_default();
+    let uid = parse_package_uid(&uid_raw);
+
+    let mut cmds = vec![
+        "cmd app_hibernation set-state com.android.thememanager false >/dev/null 2>&1 || true".to_string(),
+        "pm unhide --user 0 com.android.thememanager >/dev/null 2>&1 || true".to_string(),
+        "pm unsuspend --user 0 com.android.thememanager >/dev/null 2>&1 || true".to_string(),
+        "pm enable --user 0 com.android.thememanager >/dev/null 2>&1 || true".to_string(),
+        "pm unhide --user 0 com.miui.themestore >/dev/null 2>&1 || true".to_string(),
+        "pm unsuspend --user 0 com.miui.themestore >/dev/null 2>&1 || true".to_string(),
+        "pm enable --user 0 com.miui.themestore >/dev/null 2>&1 || true".to_string(),
+        "for op in RUN_IN_BACKGROUND RUN_ANY_IN_BACKGROUND WAKE_LOCK START_FOREGROUND 10008; do cmd appops set com.android.thememanager $op default >/dev/null 2>&1 || true; cmd appops set com.miui.themestore $op default >/dev/null 2>&1 || true; done".to_string(),
+        "am set-standby-bucket --user 0 com.android.thememanager active >/dev/null 2>&1 || true".to_string(),
+    ];
+    if let Some(u) = uid {
+        cmds.push(format!(
+            "cmd netpolicy remove restrict-background-blacklist {u} >/dev/null 2>&1 || true"
+        ));
+    }
+
+    let _ = run_adb_shell(&adb, serial, &cmds.join("; "), Duration::from_secs(20))?;
+    let msg = "Đã mở lại app Chủ đề (com.android.thememanager). Bạn có thể đổi theme/hình nền bình thường.".to_string();
+    on_log(msg.clone());
+    Ok(msg)
 }
 
 // ---------------------------------------------------------------------------
@@ -2852,6 +3374,7 @@ fn try_disable_or_freeze(
     if matches!(&dis_res, Ok((true, out)) if output_is_disabled(out)) {
         apply_background_lockdown(adb, serial, pkg);
         report.disabled += 1;
+        report.outcomes.push((pkg.to_string(), DebloatOutcome::Disabled));
         hist.insert(pkg.to_string());
         on_log(format!("[TẮT OK] {pkg} (đã vô hiệu hóa & chặn chạy nền User 0)"));
         return;
@@ -2881,17 +3404,20 @@ fn try_disable_or_freeze(
         Ok((true, ref out)) if output_is_frozen(out) => {
             apply_background_lockdown(adb, serial, pkg);
             report.frozen += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Frozen));
             hist.insert(pkg.to_string());
             on_log(format!("[ĐÓNG BĂNG OK] {pkg} (đã suspend/ẩn & chặn chạy nền)"));
         }
         Ok((_, out)) => {
             report.failed += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Failed));
             on_log(format!(
                 "[THẤT BẠI] {pkg}: gỡ ({prev_err}) | tắt ({dis_err}) | đóng băng ({out})"
             ));
         }
         Err(e) => {
             report.failed += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Failed));
             on_log(format!(
                 "[LỖI] {pkg}: gỡ ({prev_err}) | tắt ({dis_err}) | đóng băng ({e})"
             ));
@@ -2920,20 +3446,30 @@ pub fn uninstall_packages(
         if !is_valid_package(pkg) {
             on_log(format!("Bỏ qua package không hợp lệ: {pkg}"));
             report.failed += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Failed));
             continue;
         }
         if is_core_protected_package(pkg) {
             report.skipped_protected += 1;
+            report
+                .outcomes
+                .push((pkg.to_string(), DebloatOutcome::SkippedProtected));
             on_log(format!("[BỎ QUA BẢO VỆ] {pkg} là gói lõi hệ thống chống bootloop."));
             continue;
         }
         if active_ime.as_deref() == Some(pkg) {
             report.skipped_protected += 1;
+            report
+                .outcomes
+                .push((pkg.to_string(), DebloatOutcome::SkippedProtected));
             on_log(format!("[BỎ QUA BẢO VỆ] {pkg} đang là bàn phím mặc định."));
             continue;
         }
         if active_launcher.as_deref() == Some(pkg) {
             report.skipped_protected += 1;
+            report
+                .outcomes
+                .push((pkg.to_string(), DebloatOutcome::SkippedProtected));
             on_log(format!("[BỎ QUA BẢO VỆ] {pkg} đang là màn hình chính (Launcher)."));
             continue;
         }
@@ -2962,6 +3498,7 @@ pub fn uninstall_packages(
         );
         if matches!(&r1, Ok((true, out)) if out.contains("Success")) {
             report.uninstalled += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Removed));
             hist.insert(pkg.to_string());
             on_log(format!("[GỠ OK] {pkg}"));
             continue;
@@ -2972,6 +3509,9 @@ pub fn uninstall_packages(
         };
         if err1.contains("not installed for 0") {
             report.already_removed += 1;
+            report
+                .outcomes
+                .push((pkg.to_string(), DebloatOutcome::AlreadyRemoved));
             hist.insert(pkg.to_string());
             on_log(format!("[ĐÃ GỠ SẴN] {pkg} (không còn cài cho User 0)"));
             continue;
@@ -2986,6 +3526,7 @@ pub fn uninstall_packages(
         );
         if matches!(&r2, Ok((true, out)) if out.contains("Success")) {
             report.uninstalled += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Removed));
             hist.insert(pkg.to_string());
             on_log(format!("[GỠ OK] {pkg}"));
             continue;
@@ -2996,6 +3537,9 @@ pub fn uninstall_packages(
         };
         if err2.contains("not installed for 0") {
             report.already_removed += 1;
+            report
+                .outcomes
+                .push((pkg.to_string(), DebloatOutcome::AlreadyRemoved));
             hist.insert(pkg.to_string());
             on_log(format!("[ĐÃ GỠ SẴN] {pkg} (không còn cài cho User 0)"));
             continue;
@@ -3016,6 +3560,7 @@ pub fn uninstall_packages(
         );
         if matches!(&r3a, Ok((true, out)) if out.contains("Success")) {
             report.uninstalled += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Removed));
             hist.insert(pkg.to_string());
             on_log(format!("[GỠ OK] {pkg} (sau khi gỡ bản cập nhật hệ thống)"));
             continue;
@@ -3028,6 +3573,7 @@ pub fn uninstall_packages(
         );
         if matches!(&r3b, Ok((true, out)) if out.contains("Success")) {
             report.uninstalled += 1;
+            report.outcomes.push((pkg.to_string(), DebloatOutcome::Removed));
             hist.insert(pkg.to_string());
             on_log(format!("[GỠ SÂU OK] {pkg} (gói /data/app cài sẵn)"));
             continue;
@@ -3062,17 +3608,18 @@ pub fn restore_packages(
     packages: &[String],
     backups_dir: &Path,
     mut on_log: impl FnMut(String),
-) -> (usize, usize) {
+) -> RestoreReport {
     let adb = resolve_adb_verified(adb_bin);
     let mut backup = load_backup(backups_dir, serial);
     let mut hist: HashSet<String> = backup.uninstalled_packages.iter().cloned().collect();
-    let (mut ok_cnt, mut fail_cnt) = (0usize, 0usize);
+    let mut report = RestoreReport::default();
 
     for raw in packages {
         let pkg = raw.trim();
         if !is_valid_package(pkg) {
             on_log(format!("Bỏ qua package không hợp lệ: {pkg}"));
-            fail_cnt += 1;
+            report.fail += 1;
+            report.outcomes.push((pkg.to_string(), false));
             continue;
         }
         // Layer 1: install-existing
@@ -3140,11 +3687,13 @@ pub fn restore_packages(
         );
 
         if installed_ok || unhide_ok || unsuspend_ok || enabled_ok {
-            ok_cnt += 1;
+            report.ok += 1;
+            report.outcomes.push((pkg.to_string(), true));
             hist.remove(pkg);
             on_log(format!("[KHÔI PHỤC OK] {pkg}"));
         } else {
-            fail_cnt += 1;
+            report.fail += 1;
+            report.outcomes.push((pkg.to_string(), false));
             let detail = match res {
                 Ok((_, out)) => out,
                 Err(e) => e,
@@ -3157,7 +3706,7 @@ pub fn restore_packages(
     sorted.sort();
     backup.uninstalled_packages = sorted;
     save_backup(backups_dir, serial, &backup);
-    (ok_cnt, fail_cnt)
+    report
 }
 
 // ---------------------------------------------------------------------------
@@ -3245,12 +3794,16 @@ mod tests {
         let stage_dir = new_temp_dir("rust_mtz_test").expect("temp dir");
         let _guard = TempDirGuard(stage_dir.clone());
 
+        let expected_sha1 = sha1_file(&mtz_path).expect("sha1");
+        let expected_uuid =
+            java_name_uuid_from_bytes(format!("mtztool-theme:{expected_sha1}").as_bytes());
+
         let staged = prepare_mtz_stage(&mtz_path, None, &stage_dir, |_| {})
             .expect("prepare_mtz_stage should succeed");
 
-        assert_eq!(staged.theme_uuid, "090655d1-680c-3fed-82bd-1ee4be4c4e14");
-        assert_eq!(staged.module_count, 14);
-        assert_eq!(staged.file_count, 36);
+        assert_eq!(staged.theme_uuid, expected_uuid);
+        assert_eq!(staged.module_count, 28);
+        assert_eq!(staged.file_count, 68);
 
         let root_mrm = stage_dir
             .join("meta")
@@ -3270,11 +3823,58 @@ mod tests {
         assert_eq!(fs::metadata(&root_mrc).unwrap().len(), 0);
         assert!(cover.is_file());
 
-        let parsed: Value = serde_json::from_str(&fs::read_to_string(&root_mrm).unwrap()).unwrap();
+        let root_mrm_text = fs::read_to_string(&root_mrm).unwrap();
+        let parsed: Value = serde_json::from_str(&root_mrm_text).unwrap();
+        assert_eq!(parsed["authors"]["fallback"], "");
+        assert_eq!(parsed["authors"]["zh_CN"], "");
+        assert_eq!(parsed["designers"]["fallback"], "");
+        assert_eq!(parsed["designers"]["zh_CN"], "");
+        assert_eq!(parsed["isThirdParties"], false);
+        assert_eq!(parsed["miuiAdapterVersion"], "3.3");
+
+        for (rel, _) in &staged.staged_rel_files {
+            if rel.starts_with("meta/") && rel.ends_with(".mrm") {
+                let txt = fs::read_to_string(stage_dir.join(rel)).unwrap();
+                assert!(!txt.contains("Truong"), "Author name leaked in {rel}");
+            }
+        }
+
         let subs = parsed["subResources"].as_array().unwrap();
-        assert_eq!(subs.len(), 14);
+        assert_eq!(subs.len(), 28);
         assert!(subs.iter().any(|s| s["resourceCode"] == "statusbar"));
+        assert!(subs.iter().any(|s| s["resourceCode"] == "launcher"));
+        assert!(subs.iter().any(|s| s["resourceCode"] == "framework-res"));
         assert!(subs.iter().any(|s| s["resourceCode"] == "icons"));
+    }
+
+    #[test]
+    fn parses_package_uid_formats() {
+        assert_eq!(
+            parse_package_uid("package:com.android.thememanager uid:6101\n"),
+            Some("6101".to_string())
+        );
+        assert_eq!(
+            parse_package_uid("    appId=6101\n"),
+            Some("6101".to_string())
+        );
+        assert_eq!(parse_package_uid("no uid here"), None);
+    }
+
+    #[test]
+    fn parses_system_drm_alarm_formats() {
+        let sample = r#"
+    ELAPSED #39: Alarm{6c82acf type 3 origWhen 30600000 whenElapsed 30600000 android}
+      tag=*alarm*:miui.intent.action.CHECK_TIME_UP
+      type=ELAPSED origWhen=+6h30m0s371ms window=+6h0m0s0ms repeatInterval=28800000 count=0 flags=0x8
+"#;
+        let (active, hint) = parse_system_drm_alarm(sample);
+        assert!(active);
+        assert!(hint.contains("6h30m"), "unexpected hint: {hint}");
+        assert!(hint.contains("8h"), "unexpected hint: {hint}");
+
+        let (inactive, empty_hint) = parse_system_drm_alarm("no drm alarm here\n");
+        assert!(!inactive);
+        assert!(empty_hint.is_empty());
     }
 
     #[test]

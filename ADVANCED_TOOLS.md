@@ -6,7 +6,7 @@ Open **Advanced Tools…** in the top toolbar. Choose a device in Dashboard firs
 
 - Zalo cleanup: preview and delete old image/video files by modification date on the selected device; default retention is six calendar months. See [Zalo cleanup](ZALO_CLEANUP.md). This uses a separate worker and a 10-minute limit per command.
 
-- scrcpy: enter the installed scrcpy executable in Tool paths, save, then Open scrcpy. It uses the selected device and configured ADB. Stop closes the mirror process. Closing Dashboard also stops the process it launched.
+- scrcpy: automatically detects `tools/scrcpy/scrcpy.exe` (or enter custom scrcpy executable in Tool paths), then Open scrcpy. It uses the selected device and configured ADB. Stop closes the mirror process. Closing Dashboard also stops the process it launched.
 - CPU / processes, Memory, Battery, Storage, Installed apps: collect a report once on request.
 - Inspect permissions / app: enter an Android package such as com.android.settings.
 - Reports run in a background worker with a 30-second limit and are stored in the local user data directory under android-dashboard/reports. The result includes the device serial and file path; Copy result copies displayed text. No report is uploaded.

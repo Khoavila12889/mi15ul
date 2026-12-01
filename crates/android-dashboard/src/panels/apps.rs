@@ -8,10 +8,12 @@ use adb_client::apps::UninstallOutcome;
 use crossbeam_channel::{Receiver, unbounded};
 use eframe::egui;
 
+use crate::audit;
 use crate::format::format_bytes_mb;
 use crate::i18n;
 use crate::metrics::PackageStorageState;
 use crate::theme::{self, colors};
+use crate::ui_elements;
 
 /// Packages that must never be offered for removal: removing them can brick
 /// the UI, telephony, permissions, or the default launcher.
@@ -67,8 +69,7 @@ const PROTECTED_PACKAGES: &[&str] = &[
     "com.transsion.XOSLauncher",
 ];
 
-const WINDOW_WIDTH: f32 = 780.0;
-const WINDOW_HEIGHT: f32 = 560.0;
+
 const LIST_HEIGHT: f32 = 330.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +114,6 @@ struct Row {
 }
 
 pub struct AppCleanup {
-    pub open: bool,
     search: String,
     show_system: bool,
     selected: HashSet<String>,
@@ -137,7 +137,6 @@ pub struct AppCleanup {
 impl Default for AppCleanup {
     fn default() -> Self {
         Self {
-            open: false,
             search: String::new(),
             show_system: true,
             selected: HashSet::new(),
@@ -156,9 +155,9 @@ impl Default for AppCleanup {
 }
 
 impl AppCleanup {
-    /// Opens the dialog, keeping the current search and selection.
+    /// Prepares the tab view, keeping the current search and selection
+    /// but dropping any stale pending confirmation.
     pub fn open(&mut self) {
-        self.open = true;
         self.pending = None;
         self.pending_system.clear();
     }
@@ -258,15 +257,13 @@ impl AppCleanup {
         true
     }
 
-    pub fn show(
+    /// Renders the cleanup UI inside the Apps tab.
+    pub fn show_in(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         serial: Option<&str>,
         storage: &PackageStorageState,
     ) {
-        if !self.open {
-            return;
-        }
         if let Some(s) = serial {
             if self.protected_serial.as_deref() != Some(s) {
                 self.protected_serial = Some(s.to_string());
@@ -281,37 +278,15 @@ impl AppCleanup {
             }
         }
 
-        let mut open = true;
-        egui::Window::new(i18n::t("cleanup.title"))
-            .id(egui::Id::new("app_cleanup"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_width(WINDOW_WIDTH)
-            .default_height(WINDOW_HEIGHT)
-            .min_width(560.0)
-            .min_height(380.0)
-            .default_pos(egui::pos2(300.0, 110.0))
-            .frame(
-                egui::Frame::default()
-                    .fill(colors::PANEL_BG)
-                    .stroke(egui::Stroke::new(1.0, colors::PANEL_BORDER))
-                    .corner_radius(egui::CornerRadius::same(theme::PANEL_CORNER_RADIUS))
-                    .inner_margin(egui::Margin::same(theme::PANEL_INNER_PADDING)),
-            )
-            .show(ctx, |ui| {
-                if self.pending.is_some() {
-                    self.show_confirmation(ui, serial, storage);
-                } else {
-                    self.show_list(ui, serial, storage);
-                }
-            });
-
-        if !open {
-            self.open = false;
-            self.pending = None;
-            self.pending_system.clear();
-        }
+        ui_elements::tool_card(ui, |ui| {
+            ui_elements::section_header(ui, i18n::t("cleanup.title"), "");
+            ui.add_space(4.0);
+            if self.pending.is_some() {
+                self.show_confirmation(ui, serial, storage);
+            } else {
+                self.show_list(ui, serial, storage);
+            }
+        });
     }
 
     fn show_list(
@@ -475,12 +450,18 @@ impl AppCleanup {
             ));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let can_uninstall = !self.busy && serial.is_some() && !self.selected.is_empty();
-                let button = egui::Button::new(
-                    egui::RichText::new(i18n::t("cleanup.uninstall_selected"))
-                        .color(colors::OFF_WHITE),
-                )
-                .fill(colors::ERROR);
-                if ui.add_enabled(can_uninstall, button).clicked() {
+                if ui
+                    .add_enabled_ui(can_uninstall, |ui| {
+                        ui_elements::pulsing_cta_button(
+                            ui,
+                            i18n::t("cleanup.uninstall_selected"),
+                            colors::ACCENT_RED,
+                            can_uninstall,
+                        )
+                    })
+                    .inner
+                    .clicked()
+                {
                     let mut packages: Vec<String> = self.selected.iter().cloned().collect();
                     packages.sort();
                     packages.retain(|package| !is_protected(package) && !self.active_protected.contains(package));
@@ -508,14 +489,8 @@ impl AppCleanup {
             ui.label(egui::RichText::new(&status.text).small().color(color));
         }
         if self.busy {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(
-                    egui::RichText::new(i18n::t("cleanup.running_adb"))
-                        .small()
-                        .color(colors::FOOTER_TEXT),
-                );
-            });
+            ui.add_space(theme::ITEM_SPACING_Y);
+            ui_elements::busy_banner(ui, i18n::t("cleanup.running_adb"));
         }
     }
 
@@ -630,12 +605,18 @@ impl AppCleanup {
             // "Uninstall selected…" button was). This prevents a double-click
             // from selecting a package and confirming removal in one gesture.
             let can_run = !self.busy && serial.is_some();
-            let button = egui::Button::new(
-                egui::RichText::new(i18n::tf("cleanup.confirm_btn", &[("count", &count_s)]))
-                    .color(colors::OFF_WHITE),
-            )
-            .fill(colors::ERROR);
-            if ui.add_enabled(can_run, button).clicked() {
+            if ui
+                .add_enabled_ui(can_run, |ui| {
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        &i18n::tf("cleanup.confirm_btn", &[("count", &count_s)]),
+                        colors::ACCENT_RED,
+                        can_run,
+                    )
+                })
+                .inner
+                .clicked()
+            {
                 if let Some(serial) = serial {
                     self.start_batch(
                         serial.to_string(),
@@ -673,6 +654,32 @@ impl AppCleanup {
                     }
                 }
                 .map_err(|err| i18n::adb_error_vi(&err.user_message()));
+
+                // Audit log: một dòng cho mỗi package đã gỡ / khôi phục.
+                let audit_action = match action {
+                    PackageAction::Uninstall => "app.uninstall",
+                    PackageAction::Restore => "app.restore",
+                };
+                match &result {
+                    Ok(outcome) => {
+                        let detail = match outcome {
+                            Some(o) => format!("outcome={o:?}"),
+                            None => String::new(),
+                        };
+                        audit::record(
+                            &serial,
+                            None,
+                            audit_action,
+                            &package,
+                            &detail,
+                            true,
+                            "",
+                        );
+                    }
+                    Err(e) => {
+                        audit::record(&serial, None, audit_action, &package, "", false, e);
+                    }
+                }
 
                 if result.is_ok() {
                     succeeded += 1;

@@ -41,7 +41,6 @@ enum ApkEvent {
 }
 
 pub struct ApkInstallerDialog {
-    pub open: bool,
     adb_bin: String,
     selected_serial: Option<String>,
     readiness: Option<Result<DeviceInstallReadiness, String>>,
@@ -64,7 +63,6 @@ impl Default for ApkInstallerDialog {
     fn default() -> Self {
         let (tx, rx) = unbounded();
         Self {
-            open: false,
             adb_bin: apk::resolve_adb(None),
             selected_serial: None,
             readiness: None,
@@ -257,66 +255,12 @@ impl ApkInstallerDialog {
         changed
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) {
-        if !self.open {
-            return;
-        }
-
+    /// Renders the installer inside the Apps tab. File drops are routed
+    /// globally by `TerminalApp` (APK files land here via `enqueue_paths`).
+    pub fn show_in(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let is_hovering_files =
             !self.is_installing && ctx.input(|i| !i.raw.hovered_files.is_empty());
-        if !self.is_installing {
-            let dropped = ctx.input(|i| i.raw.dropped_files.clone());
-            let paths: Vec<PathBuf> = dropped.into_iter().filter_map(|f| f.path).collect();
-            if !paths.is_empty() {
-                self.enqueue_paths(paths);
-            }
-        }
-
-        let mut open = self.open;
-        egui::Window::new(i18n::t("apk.window_title"))
-            .open(&mut open)
-            .default_size([760.0, 620.0])
-            .min_width(500.0)
-            .resizable(true)
-            .vscroll(true)
-            .show(ctx, |ui| {
-                self.render_full_ui(ui, ctx, is_hovering_files);
-            });
-
-        if !open && self.is_installing {
-            self.open = true;
-            self.status = "Đang cài APK — chờ hoàn tất trước khi đóng cửa sổ.".into();
-            self.error = true;
-        } else {
-            self.open = open;
-        }
-    }
-
-    pub fn render_embedded_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let is_hovering_files =
-            !self.is_installing && ctx.input(|i| !i.raw.hovered_files.is_empty());
-        ui.horizontal_wrapped(|ui| {
-            self.render_device_badge_row(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Mở cửa sổ APK đầy đủ…").clicked() {
-                    self.open = true;
-                }
-            });
-        });
-
-        self.render_miui_warning(ui);
-        ui.add_space(4.0);
-        self.render_drop_and_pick_bar(ui, is_hovering_files);
-        ui.add_space(4.0);
-        self.render_options_row(ui);
-
-        if !self.queue.is_empty() {
-            ui.add_space(4.0);
-            self.render_queue_list(ui, 150.0);
-        }
-
-        ui.add_space(4.0);
-        self.render_action_and_progress(ui, ctx);
+        self.render_full_ui(ui, ctx, is_hovering_files);
     }
 
     fn render_full_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, hovering_files: bool) {
@@ -453,8 +397,13 @@ impl ApkInstallerDialog {
             ui.add_space(4.0);
             ui.add_enabled_ui(!self.is_installing, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui_elements::accent_button(ui, "+ Chọn file APK…", colors::ACCENT_BLUE)
-                        .clicked()
+                    if ui_elements::pulsing_cta_button(
+                        ui,
+                        "+ Chọn file APK…",
+                        colors::ACCENT_BLUE,
+                        !self.is_installing && self.queue.is_empty(),
+                    )
+                    .clicked()
                     {
                         self.pick_files();
                     }
@@ -629,6 +578,11 @@ impl ApkInstallerDialog {
             .filter(|e| matches!(e.status, ApkItemStatus::Queued | ApkItemStatus::Failed(_)))
             .count();
 
+        if self.is_installing {
+            ui_elements::busy_banner(ui, &self.status);
+            ui.add_space(6.0);
+        }
+
         ui.horizontal_wrapped(|ui| {
             let can_install =
                 !self.is_installing && self.selected_serial.is_some() && pending_count > 0;
@@ -644,7 +598,12 @@ impl ApkInstallerDialog {
 
             if ui
                 .add_enabled_ui(can_install, |ui| {
-                    ui_elements::accent_button(ui, &btn_label, colors::ACCENT_GREEN)
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        &btn_label,
+                        colors::ACCENT_GREEN,
+                        can_install,
+                    )
                 })
                 .inner
                 .clicked()
@@ -860,11 +819,11 @@ mod tests {
 
         let mut dlg = ApkInstallerDialog::default();
         assert_eq!(dlg.enqueue_paths(vec![a.clone(), a.clone()]), 1);
-        assert_eq!(dlg.queue_len(), 1);
+        assert_eq!(dlg.queue.len(), 1);
 
         // Scan directory adds only `b` (dedupes `a`).
         assert_eq!(dlg.enqueue_paths(vec![dir.clone()]), 1);
-        assert_eq!(dlg.queue_len(), 2);
+        assert_eq!(dlg.queue.len(), 2);
 
         // Mark `a` as Failed, then re-enqueuing `a` resets it to Queued.
         dlg.queue[0].status = ApkItemStatus::Failed("err".into());

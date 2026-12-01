@@ -1,3 +1,4 @@
+use crate::audit;
 use crate::i18n;
 use crate::theme::colors;
 use crate::ui_elements;
@@ -90,7 +91,6 @@ enum FlashEvent {
 }
 
 pub struct FlashDialog {
-    pub open: bool,
     tab: FlashTab,
     // Tool binaries
     fastboot_bin: String,
@@ -158,7 +158,6 @@ impl Default for FlashDialog {
     fn default() -> Self {
         let (tx, rx) = unbounded();
         Self {
-            open: false,
             tab: FlashTab::FullRom,
             fastboot_bin: flash::resolve_fastboot(None),
             adb_bin: flash::resolve_adb(None),
@@ -562,14 +561,6 @@ impl FlashDialog {
         changed
     }
 
-    pub fn open_tab(&mut self, tab: FlashTab) {
-        self.open = true;
-        self.tab = tab;
-        if !self.is_flashing {
-            self.refresh_fastboot_devices();
-        }
-    }
-
     pub fn sync_tool_paths(&mut self, adb: &str, fastboot: &str) {
         if self.is_flashing {
             return;
@@ -586,36 +577,15 @@ impl FlashDialog {
         self.is_flashing || self.pending_bg_tasks > 0
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, adb_serial: Option<&str>) {
+    /// Renders the flash UI inside the Flash & Khóa tab.
+    pub fn show_in(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, adb_serial: Option<&str>) {
         self.bind_adb_device(adb_serial);
         if self.tick() {
             ctx.request_repaint();
         }
 
-        if !self.open {
-            return;
-        }
-
         self.handle_dropped_files(ctx);
-
-        let mut open = self.open;
-        egui::Window::new(i18n::t("flash.window_title"))
-            .open(&mut open)
-            .default_size([920.0, 740.0])
-            .min_width(540.0)
-            .resizable(true)
-            .vscroll(true)
-            .show(ctx, |ui| {
-                self.render_ui(ui, ctx);
-            });
-
-        if !open && self.is_flashing {
-            self.open = true;
-            self.status = i18n::t("flash.busy_close").into();
-            self.error = true;
-        } else {
-            self.open = open;
-        }
+        self.render_ui(ui, ctx);
     }
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -669,70 +639,6 @@ impl FlashDialog {
                 }
             }
         }
-    }
-
-    pub fn render_embedded_stock_module(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let is_busy = self.is_busy();
-
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!is_busy, egui::Button::new(i18n::t("flash.emb_refresh")))
-                .clicked()
-            {
-                self.refresh_fastboot_devices();
-            }
-            if let Some(adb) = self.selected_adb.clone() {
-                if ui
-                    .add_enabled(!is_busy, egui::Button::new(i18n::t("flash.emb_reboot_bl")))
-                    .clicked()
-                {
-                    self.run_adb_reboot(adb, Some("bootloader"));
-                }
-            }
-            if ui.button(i18n::t("flash.emb_open_full")).clicked() {
-                self.open_tab(FlashTab::LockBootloader);
-            }
-            if self.pending_bg_tasks > 0 && !self.is_flashing {
-                ui.spinner();
-            }
-        });
-
-        self.render_fastboot_connection_bar(ui, is_busy);
-
-        if self.is_flashing || self.progress_percent.is_some() || self.stock_progress.is_some() {
-            self.render_live_progress_block(ui, ctx);
-        }
-
-        ui.colored_label(
-            if self.error {
-                egui::Color32::LIGHT_RED
-            } else {
-                egui::Color32::LIGHT_BLUE
-            },
-            &self.status,
-        );
-
-        ui.add_space(4.0);
-        ui.add_enabled_ui(!is_busy, |ui| {
-            self.render_stock_rom_selector_and_run(ui);
-        });
-
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.small(i18n::t("flash.emb_other"));
-            if ui.small_button(i18n::t("flash.tab_full")).clicked() {
-                self.open_tab(FlashTab::FullRom);
-            }
-            if ui.small_button(i18n::t("flash.tab_single")).clicked() {
-                self.open_tab(FlashTab::SinglePartition);
-            }
-            if ui.small_button(i18n::t("flash.tab_sideload")).clicked() {
-                self.open_tab(FlashTab::AdbSideload);
-            }
-            if ui.small_button(i18n::t("flash.tab_guide")).clicked() {
-                self.open_tab(FlashTab::Guide);
-            }
-        });
     }
 
     fn render_fastboot_connection_bar(&mut self, ui: &mut egui::Ui, is_busy: bool) {
@@ -842,27 +748,31 @@ impl FlashDialog {
     }
 
     fn render_live_progress_block(&self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.horizontal(|ui| {
-            if self.is_flashing {
-                ui.spinner();
-                let secs = format!(
-                    "{:.0}",
-                    self.started
-                        .map(|s| s.elapsed().as_secs_f64())
-                        .unwrap_or_default()
-                );
-                ui.label(i18n::tf("flash.prog_running", &[("secs", &secs)]));
-            }
-            if let Some(pct) = self.progress_percent {
-                ui.add(
-                    egui::ProgressBar::new((pct / 100.0).clamp(0.0, 1.0))
-                        .show_percentage()
-                        .animate(self.is_flashing),
-                );
-            }
-        });
-        if !self.progress_label.is_empty() && self.is_flashing {
-            ui.small(&self.progress_label);
+        if self.is_flashing {
+            let secs = format!(
+                "{:.0}",
+                self.started
+                    .map(|s| s.elapsed().as_secs_f64())
+                    .unwrap_or_default()
+            );
+            let banner_text = if self.progress_label.is_empty() {
+                i18n::tf("flash.prog_running", &[("secs", &secs)])
+            } else {
+                format!(
+                    "{} — {}",
+                    i18n::tf("flash.prog_running", &[("secs", &secs)]),
+                    self.progress_label
+                )
+            };
+            ui_elements::busy_banner(ui, &banner_text);
+            ui.add_space(4.0);
+        }
+        if let Some(pct) = self.progress_percent {
+            ui.add(
+                egui::ProgressBar::new((pct / 100.0).clamp(0.0, 1.0))
+                    .show_percentage()
+                    .animate(self.is_flashing),
+            );
         }
         if let Some(sp) = &self.stock_progress {
             ui_elements::tool_card(ui, |ui| {
@@ -946,7 +856,15 @@ impl FlashDialog {
         ui.horizontal_wrapped(|ui| {
             ui.heading(i18n::t("flash.header_devices"));
             if ui
-                .add_enabled(!is_busy, egui::Button::new(i18n::t("flash.btn_refresh")))
+                .add_enabled_ui(!is_busy, |ui| {
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        i18n::t("flash.btn_refresh"),
+                        colors::ACCENT_BLUE,
+                        self.fastboot_devices.is_empty() && !is_busy,
+                    )
+                })
+                .inner
                 .clicked()
             {
                 self.refresh_fastboot_devices();
@@ -1021,30 +939,18 @@ impl FlashDialog {
         ui.separator();
 
         // 3. Mode Tabs
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.tab, FlashTab::FullRom, i18n::t("flash.tab_full"));
-            ui.selectable_value(
-                &mut self.tab,
-                FlashTab::SinglePartition,
-                i18n::t("flash.tab_single"),
-            );
-            ui.selectable_value(
-                &mut self.tab,
-                FlashTab::AdbSideload,
-                i18n::t("flash.tab_sideload"),
-            );
-            ui.selectable_value(
-                &mut self.tab,
-                FlashTab::ManifestGenerator,
-                i18n::t("flash.tab_gen"),
-            );
-            ui.selectable_value(
-                &mut self.tab,
-                FlashTab::LockBootloader,
-                i18n::t("flash.tab_stock_lock"),
-            );
-            ui.selectable_value(&mut self.tab, FlashTab::Guide, i18n::t("flash.tab_guide"));
-        });
+        ui_elements::sub_tab_pills(
+            ui,
+            &mut self.tab,
+            &[
+                (FlashTab::FullRom, i18n::t("flash.tab_full")),
+                (FlashTab::SinglePartition, i18n::t("flash.tab_single")),
+                (FlashTab::AdbSideload, i18n::t("flash.tab_sideload")),
+                (FlashTab::ManifestGenerator, i18n::t("flash.tab_gen")),
+                (FlashTab::LockBootloader, i18n::t("flash.tab_stock_lock")),
+                (FlashTab::Guide, i18n::t("flash.tab_guide")),
+            ],
+        );
         ui.small(i18n::t("flash.drop_tip"));
 
         ui.separator();
@@ -1085,7 +991,7 @@ impl FlashDialog {
                 ui.small(i18n::tf("flash.journal_log", &[("path", &p)]));
             }
             if ui.small_button(i18n::t("flash.open_logs_folder")).clicked() {
-                open_folder_in_os(&reports_dir());
+                ui_elements::open_folder_in_os(&reports_dir());
             }
         });
 
@@ -1141,7 +1047,15 @@ impl FlashDialog {
             let can_verify =
                 self.selected_fastboot.is_some() && !self.manifest_path.trim().is_empty();
             if ui
-                .add_enabled(can_verify, egui::Button::new(i18n::t("flash.full_verify_btn")))
+                .add_enabled_ui(can_verify, |ui| {
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        i18n::t("flash.full_verify_btn"),
+                        colors::ACCENT_BLUE,
+                        can_verify && self.plan_verified.is_none(),
+                    )
+                })
+                .inner
                 .clicked()
             {
                 self.start_prepare_plan();
@@ -1183,10 +1097,11 @@ impl FlashDialog {
             let can_flash = self.confirm_full_flash && self.selected_fastboot.is_some();
             if ui
                 .add_enabled_ui(can_flash, |ui| {
-                    ui_elements::accent_button(
+                    ui_elements::pulsing_cta_button(
                         ui,
                         i18n::t("flash.full_start_btn"),
                         colors::ACCENT_BLUE,
+                        can_flash,
                     )
                 })
                 .inner
@@ -1285,10 +1200,15 @@ impl FlashDialog {
         ui.horizontal(|ui| {
             let path_set = !self.single_image_path.trim().is_empty();
             if ui
-                .add_enabled(
-                    path_set,
-                    egui::Button::new(i18n::t("flash.single_inspect_btn")),
-                )
+                .add_enabled_ui(path_set, |ui| {
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        i18n::t("flash.single_inspect_btn"),
+                        colors::ACCENT_BLUE,
+                        path_set && self.single_inspection.is_none(),
+                    )
+                })
+                .inner
                 .clicked()
             {
                 self.start_inspect_single();
@@ -1346,10 +1266,11 @@ impl FlashDialog {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled_ui(can_flash, |ui| {
-                    ui_elements::accent_button(
+                    ui_elements::pulsing_cta_button(
                         ui,
                         &i18n::tf("flash.single_flash_btn", &[("part", &self.partition)]),
                         colors::ACCENT_BLUE,
+                        can_flash,
                     )
                 })
                 .inner
@@ -1409,7 +1330,15 @@ impl FlashDialog {
         ui.horizontal(|ui| {
             let path_set = !self.sideload_zip_path.trim().is_empty();
             if ui
-                .add_enabled(path_set, egui::Button::new(i18n::t("flash.sl_inspect_btn")))
+                .add_enabled_ui(path_set, |ui| {
+                    ui_elements::pulsing_cta_button(
+                        ui,
+                        i18n::t("flash.sl_inspect_btn"),
+                        colors::ACCENT_BLUE,
+                        path_set && self.sideload_inspection.is_none(),
+                    )
+                })
+                .inner
                 .clicked()
             {
                 self.start_inspect_sideload();
@@ -1464,10 +1393,11 @@ impl FlashDialog {
 
         if ui
             .add_enabled_ui(can_sideload, |ui| {
-                ui_elements::accent_button(
+                ui_elements::pulsing_cta_button(
                     ui,
                     i18n::t("flash.sl_start_btn"),
                     colors::ACCENT_GREEN,
+                    can_sideload,
                 )
             })
             .inner
@@ -1539,7 +1469,15 @@ impl FlashDialog {
             && !self.gen_build.trim().is_empty();
 
         if ui
-            .add_enabled(can_generate, egui::Button::new(i18n::t("flash.gen_btn")))
+            .add_enabled_ui(can_generate, |ui| {
+                ui_elements::pulsing_cta_button(
+                    ui,
+                    i18n::t("flash.gen_btn"),
+                    colors::ACCENT_BLUE,
+                    can_generate && self.gen_result.is_none(),
+                )
+            })
+            .inner
             .clicked()
         {
             self.start_generate_manifest();
@@ -1565,7 +1503,14 @@ impl FlashDialog {
                         for img in &m.images {
                             ui.label(format!("• {} ← {}", img.partition, img.file));
                         }
-                        if ui.button(i18n::t("flash.gen_switch")).clicked() {
+                        if ui_elements::pulsing_cta_button(
+                            ui,
+                            i18n::t("flash.gen_switch"),
+                            colors::ACCENT_GREEN,
+                            true,
+                        )
+                        .clicked()
+                        {
                             self.tab = FlashTab::FullRom;
                         }
                     });
@@ -1613,7 +1558,7 @@ impl FlashDialog {
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut self.lock_rom_folder)
-                            .desired_width(ui.available_width() - 90.0),
+                            .desired_width(ui.available_width() - 105.0),
                     )
                     .changed()
                 {
@@ -1621,7 +1566,14 @@ impl FlashDialog {
                     self.confirm_stock_lock = false;
                     self.lock_confirm_text.clear();
                 }
-                if ui.button(i18n::t("common.browse")).clicked() {
+                if ui_elements::pulsing_cta_button(
+                    ui,
+                    i18n::t("common.browse"),
+                    colors::ACCENT_BLUE,
+                    self.lock_rom_folder.trim().is_empty(),
+                )
+                .clicked()
+                {
                     self.pick_path(PickTarget::StockLockFolder);
                 }
             });
@@ -1629,10 +1581,15 @@ impl FlashDialog {
             let can_inspect = !self.lock_rom_folder.trim().is_empty();
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(
-                        can_inspect,
-                        egui::Button::new(i18n::t("flash.stock_inspect_btn")),
-                    )
+                    .add_enabled_ui(can_inspect, |ui| {
+                        ui_elements::pulsing_cta_button(
+                            ui,
+                            i18n::t("flash.stock_inspect_btn"),
+                            colors::ACCENT_BLUE,
+                            can_inspect && self.lock_stock_info.is_none(),
+                        )
+                    })
+                    .inner
                     .clicked()
                 {
                     self.start_inspect_stock_lock();
@@ -1829,7 +1786,12 @@ impl FlashDialog {
                         };
                         if ui
                             .add_enabled_ui(can_run, |ui| {
-                                ui_elements::accent_button(ui, button_text, btn_color)
+                                ui_elements::pulsing_cta_button(
+                                    ui,
+                                    button_text,
+                                    btn_color,
+                                    can_run,
+                                )
                             })
                             .inner
                             .clicked()
@@ -2204,6 +2166,7 @@ impl FlashDialog {
 
         let fb_bin = self.fastboot_override();
         let options = self.full_options.clone();
+        let audit_serial = serial.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let tx_prog = tx.clone();
@@ -2215,6 +2178,19 @@ impl FlashDialog {
                 move |upd| {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 },
+            );
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &audit_serial,
+                None,
+                "flash.full_rom",
+                "",
+                &log_path.display().to_string(),
+                ok,
+                &msg,
             );
             let _ = tx.send(FlashEvent::WriteFinished(
                 result.map(|()| i18n::t("flash.done_full").into()),
@@ -2261,6 +2237,19 @@ impl FlashDialog {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 },
             );
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &serial,
+                None,
+                "flash.single_partition",
+                &partition,
+                &format!("image={}; log={}", path.display(), log_path.display()),
+                ok,
+                &msg,
+            );
             let _ = tx.send(FlashEvent::WriteFinished(
                 result.map(|()| i18n::tf("flash.done_single", &[("part", &partition)])),
             ));
@@ -2297,6 +2286,19 @@ impl FlashDialog {
                 flash::boot_image(fb_bin.as_deref(), &serial, &path, &log_path, move |upd| {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 });
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &serial,
+                None,
+                "flash.temp_boot",
+                &path.display().to_string(),
+                &log_path.display().to_string(),
+                ok,
+                &msg,
+            );
             let _ = tx.send(FlashEvent::WriteFinished(
                 result.map(|()| i18n::t("flash.done_temp_boot").into()),
             ));
@@ -2333,6 +2335,19 @@ impl FlashDialog {
                 flash::adb_sideload(adb_bin.as_deref(), &serial, &path, &log_path, move |upd| {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 });
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &serial,
+                None,
+                "flash.adb_sideload",
+                &path.display().to_string(),
+                &log_path.display().to_string(),
+                ok,
+                &msg,
+            );
             let _ = tx.send(FlashEvent::WriteFinished(
                 result.map(|()| i18n::t("flash.done_sideload").into()),
             ));
@@ -2402,6 +2417,19 @@ impl FlashDialog {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 },
             );
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &serial,
+                None,
+                if locks_bl { "flash.stock_lock" } else { "flash.stock" },
+                &info.script_path.display().to_string(),
+                &log_path.display().to_string(),
+                ok,
+                &msg,
+            );
             let done_msg = if locks_bl {
                 i18n::t("flash.done_stock_locked").into()
             } else {
@@ -2441,6 +2469,19 @@ impl FlashDialog {
                 flash::lock_bootloader(fb_bin.as_deref(), &serial, method, &log_path, move |upd| {
                     let _ = tx_prog.send(FlashEvent::Progress(upd));
                 });
+            let (ok, msg) = match &result {
+                Ok(()) => (true, String::new()),
+                Err(e) => (false, e.clone()),
+            };
+            audit::record(
+                &serial,
+                None,
+                "flash.lock_bootloader",
+                &method.display_cmd(),
+                &log_path.display().to_string(),
+                ok,
+                &msg,
+            );
             let _ = tx.send(FlashEvent::WriteFinished(result.map(|()| {
                 i18n::tf("flash.done_direct_lock", &[("cmd", method.display_cmd())])
             })));
@@ -2518,22 +2559,6 @@ fn native_pick_path(target: PickTarget) -> Option<String> {
 #[cfg(not(windows))]
 fn native_pick_path(_target: PickTarget) -> Option<String> {
     None
-}
-
-fn open_folder_in_os(dir: &PathBuf) {
-    let _ = fs::create_dir_all(dir);
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("explorer").arg(dir).spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(dir).spawn();
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-    }
 }
 
 fn format_bytes_human(bytes: u64) -> String {
