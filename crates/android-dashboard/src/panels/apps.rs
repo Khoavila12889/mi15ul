@@ -69,7 +69,6 @@ const PROTECTED_PACKAGES: &[&str] = &[
     "com.transsion.XOSLauncher",
 ];
 
-
 const LIST_HEIGHT: f32 = 330.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,9 +112,31 @@ struct Row {
     protected: bool,
 }
 
+#[path = "app_icons.rs"]
+mod app_icons;
+#[derive(PartialEq, Copy, Clone)]
+enum Filter {
+    All,
+    User,
+    System,
+    Ads,
+    Core,
+}
+fn ads(id: &str) -> bool {
+    matches!(
+        id,
+        "com.miui.msa.global"
+            | "com.miui.systemAdSolution"
+            | "com.miui.msa"
+            | "com.opos.ads"
+            | "com.vivo.adservice"
+    )
+}
+
 pub struct AppCleanup {
     search: String,
-    show_system: bool,
+    filter: Filter,
+    icons: app_icons::Icons,
     selected: HashSet<String>,
     /// Active IME and launcher detected from the bound device.
     active_protected: HashSet<String>,
@@ -138,7 +159,8 @@ impl Default for AppCleanup {
     fn default() -> Self {
         Self {
             search: String::new(),
-            show_system: true,
+            filter: Filter::All,
+            icons: Default::default(),
             selected: HashSet::new(),
             active_protected: HashSet::new(),
             protected_serial: None,
@@ -238,7 +260,10 @@ impl AppCleanup {
                     let fail_s = failed.to_string();
                     self.status = Some(Status {
                         text: if failed == 0 {
-                            i18n::tf("cleanup.result_ok", &[("verb", action.verb()), ("ok", &ok_s)])
+                            i18n::tf(
+                                "cleanup.result_ok",
+                                &[("verb", action.verb()), ("ok", &ok_s)],
+                            )
                         } else {
                             i18n::tf(
                                 "cleanup.result_fail",
@@ -304,30 +329,48 @@ impl AppCleanup {
         }
 
         ui.add_space(theme::ITEM_SPACING_Y);
-        ui.horizontal(|ui| {
-            ui.label(i18n::t("cleanup.search"));
+        self.icons.update(ui, serial);
+        let old = (self.filter, self.search.clone());
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text(
-                        egui::RichText::new(i18n::t("cleanup.search_hint"))
-                            .color(colors::PLACEHOLDER_TEXT),
-                    )
-                    .desired_width(240.0),
+                    .hint_text("Tìm tên ứng dụng hoặc mã gói")
+                    .desired_width(265.),
             );
-            ui.checkbox(&mut self.show_system, i18n::t("cleanup.show_system"));
+            if ui.button("Đặt lại").clicked() {
+                self.search.clear();
+                self.filter = Filter::All;
+            }
             if ui.button(i18n::t("cleanup.clear_selection")).clicked() {
                 self.selected.clear();
             }
         });
-        ui.add_space(theme::ITEM_SPACING_Y);
-
+        ui.horizontal_wrapped(|ui| {
+            for (f, t) in [
+                (Filter::All, "Tất cả"),
+                (Filter::User, "Người dùng"),
+                (Filter::System, "Hệ thống"),
+                (Filter::Ads, "Quảng cáo"),
+                (Filter::Core, "Được bảo vệ"),
+            ] {
+                ui.selectable_value(&mut self.filter, f, t);
+            }
+        });
+        if self.filter == Filter::Ads {
+            ui.small("Chỉ nhận diện dịch vụ quảng cáo theo mã gói, không quét quảng cáo bên trong ứng dụng.");
+        }
         let rows = self.visible_rows(storage);
+        let changed = old.0 != self.filter || old.1 != self.search;
+        self.selected
+            .retain(|id| rows.iter().any(|r| !r.protected && r.package == *id));
         if rows.is_empty() {
             ui.label(if storage.packages.is_empty() {
                 i18n::t("cleanup.waiting_scan")
             } else {
                 i18n::t("cleanup.no_match")
             });
+            self.show_status(ui);
+            self.show_removed(ui, serial);
             return;
         }
 
@@ -358,23 +401,24 @@ impl AppCleanup {
         });
         ui.add_space(theme::ITEM_SPACING_Y);
 
-        egui::ScrollArea::vertical()
-            .id_salt(egui::Id::new("cleanup_rows"))
+        let mut scroll = egui::ScrollArea::vertical()
+            .id_salt("cleanup_rows")
             .auto_shrink([false, false])
-            .max_height(LIST_HEIGHT)
-            .show(ui, |ui| {
-                egui::Grid::new("cleanup_grid")
-                    .num_columns(3)
-                    .spacing([12.0, 4.0])
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for row in &rows {
-                            self.row_ui(ui, row);
-                            ui.end_row();
-                        }
-                    });
-            });
-
+            .max_height(LIST_HEIGHT);
+        if changed {
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        scroll.show_rows(ui, 52., rows.len(), |ui, range| {
+            for i in range {
+                ui.push_id(&rows[i].package, |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 52.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| self.row_ui(ui, &rows[i]),
+                    );
+                });
+            }
+        });
         ui.add_space(theme::ITEM_SPACING_Y);
         ui.separator();
         self.show_selection_bar(ui, serial, storage);
@@ -394,41 +438,57 @@ impl AppCleanup {
                 }
             }
         });
-        if row.protected {
-            ui.label(
-                egui::RichText::new(&row.package)
-                    .monospace()
-                    .color(colors::FOOTER_TEXT),
-            )
-            .on_hover_text(i18n::t("cleanup.protected_hover"));
-        } else {
-            ui.label(egui::RichText::new(&row.package).monospace())
-                .on_hover_text(&row.package);
-        }
-
+        let id = &row.package;
+        self.icons.draw(ui, id);
+        let title = self
+            .icons
+            .name(id)
+            .unwrap_or_else(|| id.rsplit('.').next().unwrap_or(id));
         let kind = if row.protected {
-            i18n::t("cleanup.kind_core")
+            "Bảo vệ"
         } else if row.system {
-            i18n::t("cleanup.kind_system")
+            "Hệ thống"
         } else {
-            i18n::t("cleanup.kind_user")
+            "Người dùng"
         };
-        let kind_color = if row.system {
-            colors::LOG_WARNING
+        let tag = if ads(id) {
+            format!("Quảng cáo · {kind}")
         } else {
-            colors::FOOTER_TEXT
+            kind.to_owned()
         };
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(kind).small().color(kind_color));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(match row.size {
-                    Some(bytes) => format_bytes_mb(bytes),
-                    None => "…".to_string(),
-                });
-            });
-        });
+        let side = ui.available_width().clamp(200., 480.) * 0.34;
+        let width = (ui.available_width() - side - 12.).max(50.);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 48.),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(width);
+                ui.add(egui::Label::new(egui::RichText::new(title).size(15.).strong()).truncate())
+                    .on_hover_text(title);
+                ui.add(egui::Label::new(egui::RichText::new(id).size(13.)).truncate())
+                    .on_hover_text(id);
+            },
+        );
+        ui.allocate_ui_with_layout(
+            egui::vec2(side, 48.),
+            egui::Layout::top_down(egui::Align::Max),
+            |ui| {
+                ui.set_width(side);
+                ui.label(row.size.map(format_bytes_mb).unwrap_or_else(|| "…".into()));
+                let color = if ads(id) {
+                    colors::LOG_WARNING
+                } else {
+                    ui.visuals().text_color()
+                };
+                ui.add(egui::Label::new(egui::RichText::new(&tag).small().color(color)).truncate())
+                    .on_hover_text(if row.protected {
+                        i18n::t("cleanup.protected_hover").to_string()
+                    } else {
+                        tag
+                    });
+            },
+        );
     }
-
     fn show_selection_bar(
         &mut self,
         ui: &mut egui::Ui,
@@ -464,7 +524,9 @@ impl AppCleanup {
                 {
                     let mut packages: Vec<String> = self.selected.iter().cloned().collect();
                     packages.sort();
-                    packages.retain(|package| !is_protected(package) && !self.active_protected.contains(package));
+                    packages.retain(|package| {
+                        !is_protected(package) && !self.active_protected.contains(package)
+                    });
                     if !packages.is_empty() {
                         self.pending_system = packages
                             .iter()
@@ -666,15 +728,7 @@ impl AppCleanup {
                             Some(o) => format!("outcome={o:?}"),
                             None => String::new(),
                         };
-                        audit::record(
-                            &serial,
-                            None,
-                            audit_action,
-                            &package,
-                            &detail,
-                            true,
-                            "",
-                        );
+                        audit::record(&serial, None, audit_action, &package, &detail, true, "");
                     }
                     Err(e) => {
                         audit::record(&serial, None, audit_action, &package, "", false, e);
@@ -711,13 +765,26 @@ impl AppCleanup {
             .packages
             .iter()
             .filter(|package| !self.hidden.contains(*package))
-            .filter(|package| self.show_system || !storage.is_system(package))
-            .filter(|package| needle.is_empty() || package.to_lowercase().contains(&needle))
+            .filter(|package| {
+                needle.is_empty()
+                    || package.to_lowercase().contains(&needle)
+                    || self
+                        .icons
+                        .name(package)
+                        .is_some_and(|n| n.to_lowercase().contains(&needle))
+            })
             .map(|package| Row {
                 package: package.clone(),
                 system: storage.is_system(package),
                 size: storage.sizes.get(package).copied(),
                 protected: is_protected(package) || self.active_protected.contains(package),
+            })
+            .filter(|r| match self.filter {
+                Filter::All => true,
+                Filter::User => !r.system,
+                Filter::System => r.system,
+                Filter::Core => r.protected,
+                Filter::Ads => ads(&r.package),
             })
             .collect();
 
@@ -746,5 +813,58 @@ mod tests {
         assert!(is_protected("com.android.systemui"));
         assert!(is_protected("com.miui.home"));
         assert!(!is_protected("com.facebook.katana"));
+    }
+
+    #[test]
+    fn filters_combine_with_search_and_exclude_removed() {
+        let mut storage = PackageStorageState::default();
+        storage.packages = [
+            "com.miui.msa.global",
+            "com.android.systemui",
+            "org.reader.ads",
+        ]
+        .map(String::from)
+        .to_vec();
+        storage.system.extend(storage.packages[..2].iter().cloned());
+        let mut panel = AppCleanup {
+            filter: Filter::Ads,
+            ..Default::default()
+        };
+        assert_eq!(
+            panel.visible_rows(&storage)[0].package,
+            "com.miui.msa.global"
+        );
+        assert_eq!(panel.visible_rows(&storage).len(), 1);
+        panel.filter = Filter::User;
+        assert_eq!(panel.visible_rows(&storage)[0].package, "org.reader.ads");
+        panel.search = " SYSTEMUI ".into();
+        assert!(panel.visible_rows(&storage).is_empty());
+        panel.filter = Filter::System;
+        assert!(panel.visible_rows(&storage)[0].protected);
+        panel.hidden.insert("com.android.systemui".into());
+        assert!(panel.visible_rows(&storage).is_empty());
+    }
+    #[test]
+    fn render_list_at_two_widths() {
+        for w in [360., 900.] {
+            let ctx = egui::Context::default();
+            let mut panel = AppCleanup::default();
+            let mut storage = PackageStorageState::default();
+            storage.packages = vec!["com.miui.msa.global".into(), "com.android.systemui".into()];
+            panel.selected.insert("com.android.systemui".into());
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, 800.),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    panel.show_list(ui, None, &storage);
+                });
+            });
+            assert!(panel.selected.is_empty());
+        }
     }
 }

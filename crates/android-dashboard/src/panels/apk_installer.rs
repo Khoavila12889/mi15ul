@@ -717,13 +717,13 @@ impl ApkInstallerDialog {
 }
 
 #[cfg(windows)]
-fn native_pick_apk_files() -> Vec<PathBuf> {
+pub(super) fn native_pick_apk_files() -> Vec<PathBuf> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
     let filter = i18n::t("apk.pick_files_filter");
     let script = format!(
-        "Add-Type -AssemblyName System.Windows.Forms; \
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
         $d = New-Object System.Windows.Forms.OpenFileDialog; \
         $d.Multiselect = $true; \
         $d.Filter = '{filter}'; \
@@ -752,7 +752,7 @@ fn native_pick_apk_files() -> Vec<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn native_pick_apk_files() -> Vec<PathBuf> {
+pub(super) fn native_pick_apk_files() -> Vec<PathBuf> {
     Vec::new()
 }
 

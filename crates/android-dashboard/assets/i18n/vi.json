@@ -257,7 +257,9 @@
   "advanced.device_line": "Thiết bị: {serial}\n{text}",
   "advanced.worker_disconnected": "Luồng công cụ đã ngắt kết nối.",
   "advanced.cannot_start_adb": "Không thể chạy ADB: {err}",
-  "advanced.cmd_stopped": "Lệnh bị dừng (hết thời gian chờ hoặc lỗi tiến trình: {err}). Kết quả một phần: {path}",
+  "advanced.cmd_stopped": "Lệnh bị dừng ({err}). Kết quả một phần: {path}",
+  "advanced.timeout": "hết thời gian chờ sau {seconds} giây",
+  "advanced.preview_truncated": "… Xem toàn bộ nội dung trong file log.",
   "advanced.adb_failed": "ADB báo lỗi ({status}):\n{text}\nLog: {path}",
   "advanced.saved_report": "Đã lưu báo cáo: {path}\n\n{text}",
 
@@ -499,6 +501,7 @@
   "tab.logs": "Log & Lỗi",
   "tab.apps": "Ứng dụng",
   "tab.hyperos": "HyperOS",
+  "tab.notifications": "Thông báo Wi-Fi",
   "tab.flash": "Flash & Khóa",
   "tab.tools": "Công cụ"
 }

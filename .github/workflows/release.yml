@@ -13,6 +13,60 @@ env:
   BIN: android-dashboard
 
 jobs:
+  build-windows:
+    name: x86_64-pc-windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.88.0"
+          targets: x86_64-pc-windows-msvc
+
+      - name: Check version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME.TrimStart('v')
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $crate = ($meta.packages | Where-Object { $_.name -eq "android-dashboard" }).version
+          if ($crate -ne $tag) { throw "Version mismatch: crate=$crate tag=$tag" }
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows release binary
+        run: cargo build --release --locked -p android-dashboard --target x86_64-pc-windows-msvc
+
+      - name: Package executable, SHA-256 and OTA manifest
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { $env:GITHUB_REF_NAME.TrimStart('v') } else { (git describe --tags --always).Trim() }
+          $asset = "android-dashboard-$version-x86_64-pc-windows-msvc.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/android-dashboard.exe" $asset
+          $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLower()
+          "$hash  $asset" | Set-Content -NoNewline "$asset.sha256"
+          $size = (Get-Item $asset).Length
+          $repo = "${{ github.repository }}"
+          $manifest = @{
+            version    = $version
+            asset_name = $asset
+            url        = "https://github.com/$repo/releases/download/v$version/$asset"
+            sha256     = $hash
+            size_bytes = $size
+            html_url   = "https://github.com/$repo/releases/tag/v$version"
+            notes      = "Auto-built Windows release v$version"
+          } | ConvertTo-Json -Depth 3
+          $manifest | Set-Content -Encoding UTF8 "latest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BIN }}-x86_64-pc-windows-msvc
+          path: |
+            android-dashboard-*-x86_64-pc-windows-msvc.exe
+            android-dashboard-*-x86_64-pc-windows-msvc.exe.sha256
+            latest.json
+
   build:
     name: ${{ matrix.target }}
     runs-on: macos-latest
@@ -70,7 +124,7 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -81,6 +135,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: false
           generate_release_notes: true
           files: artifacts/*

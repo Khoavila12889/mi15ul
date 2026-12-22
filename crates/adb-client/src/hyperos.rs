@@ -1339,9 +1339,20 @@ pub fn sha1_file(path: &Path) -> Result<String, String> {
 // ---------------------------------------------------------------------------
 
 pub fn resolve_themes_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("ANDROID_DASHBOARD_THEMES_DIR").map(PathBuf::from) {
+        if dir.is_absolute() && dir.join("MTZOS4.mtz").is_file() {
+            return dir;
+        }
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
+            // A previous release may have left an older MTZ beside the binary.
+            if let Some(target) = dir.parent().filter(|p| p.ends_with("target")) {
+                if let Some(root) = target.parent().filter(|p| p.join("Cargo.toml").is_file()) {
+                    candidates.push(root.join("themes"));
+                }
+            }
             candidates.push(dir.join("themes"));
             if let Some(target_dir) = dir.parent() {
                 if let Some(root) = target_dir.parent() {
@@ -1860,6 +1871,68 @@ pub fn restore_millet_backup(
 // Feature 2A: Locale
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy)]
+pub enum GalleryLanguage {
+    Vietnamese,
+    English,
+    System,
+}
+
+impl GalleryLanguage {
+    fn tags(self) -> &'static str {
+        match self {
+            Self::Vietnamese => "vi-VN,en-US",
+            Self::English => "en-US",
+            Self::System => "",
+        }
+    }
+
+    pub fn commands(self) -> [String; 2] {
+        let mut set = "cmd locale set-app-locales com.miui.gallery --user 0".to_owned();
+        if !self.tags().is_empty() {
+            set.push_str(" --locales ");
+            set.push_str(self.tags());
+        }
+        [set, "cmd locale get-app-locales com.miui.gallery --user 0".into()]
+    }
+
+    fn verify(self, output: &str) -> bool {
+        output.lines().any(|line| {
+            line.trim().strip_prefix("Locales for com.miui.gallery for user 0 are [")
+                .and_then(|s| s.strip_suffix(']'))
+                .is_some_and(|tags| tags.replace(' ', "") == self.tags())
+        })
+    }
+
+    pub fn apply(self, adb_bin: Option<&str>, serial: &str) -> Result<String, String> {
+        let adb = resolve_adb_verified(adb_bin);
+        let [set, get] = self.commands();
+        let run = |cmd: &str| {
+            let (ok, text) = run_adb_shell(&adb, serial, cmd, Duration::from_secs(10))?;
+            if ok { Ok(text) } else { Err(format!("Gallery: {text}")) }
+        };
+        run(&set)?;
+        let result = run(&get)?;
+        if !self.verify(&result) {
+            return Err(format!("Không xác nhận được ngôn ngữ Gallery: {result}"));
+        }
+        let label = if self.tags().is_empty() { "theo hệ thống" } else { self.tags() };
+        Ok(format!("Gallery ({serial}) đã nhận {label}. Mở lại ứng dụng để kiểm tra bản dịch."))
+    }
+}
+
+#[test]
+fn gallery_locale_is_scoped_and_verified() {
+    use GalleryLanguage::*;
+    let prefix = "Locales for com.miui.gallery for user 0 are ";
+    assert!(Vietnamese.verify(&format!("{prefix}[vi-VN, en-US]")));
+    assert!(!English.verify(&format!("{prefix}[vi-VN,en-US]")));
+    assert!(English.verify(&format!("{prefix}[en-US]")));
+    assert!(System.verify(&format!("{prefix}[]")));
+    assert!(!System.verify("Error []"));
+    assert_eq!(System.commands()[0], "cmd locale set-app-locales com.miui.gallery --user 0");
+}
+
 pub fn get_locale_status(adb_bin: Option<&str>, serial: &str, backups_dir: &Path) -> LocaleStatus {
     let adb = resolve_adb_verified(adb_bin);
     let current = get_setting(&adb, serial, "system", "system_locales");
@@ -1880,9 +1953,9 @@ pub fn get_locale_status(adb_bin: Option<&str>, serial: &str, backups_dir: &Path
 
 fn sync_per_app_locales(adb: &str, serial: &str, enable_vi: bool, on_log: &mut impl FnMut(String)) {
     let script = if enable_vi {
-        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.miui.gallery com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; ok=0; for p in $pkgs; do (cmd locale set-app-locales "$p" --locales vi-VN,en-US >/dev/null 2>&1 || cmd locale set-app-locales "$p" --locales vi-VN >/dev/null 2>&1) && ok=$((ok+1)); done; echo LOCALE_APPS_OK=$ok"#
+        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; ok=0; for p in $pkgs; do [ "$p" = com.miui.gallery ] && continue; (cmd locale set-app-locales "$p" --locales vi-VN,en-US >/dev/null 2>&1 || cmd locale set-app-locales "$p" --locales vi-VN >/dev/null 2>&1) && ok=$((ok+1)); done; echo LOCALE_APPS_OK=$ok"#
     } else {
-        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.miui.gallery com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; for p in $pkgs; do cmd locale set-app-locales "$p" --locales default >/dev/null 2>&1 || cmd locale set-app-locales "$p" >/dev/null 2>&1 || true; done; echo LOCALE_APPS_CLEARED"#
+        r#"pkgs="$(pm list packages -3 --user 0 2>/dev/null | sed 's/^package://') com.android.settings com.miui.securitycenter com.android.calendar com.miui.weather2 com.miui.notes com.miui.calculator com.android.deskclock com.android.vending com.google.android.gm com.google.android.youtube com.google.android.chrome com.google.android.apps.maps com.google.android.apps.photos"; for p in $pkgs; do [ "$p" = com.miui.gallery ] && continue; cmd locale set-app-locales "$p" --locales default >/dev/null 2>&1 || cmd locale set-app-locales "$p" >/dev/null 2>&1 || true; done; echo LOCALE_APPS_CLEARED"#
     };
     if let Ok((_, out)) = run_adb_shell(adb, serial, script, Duration::from_secs(45)) {
         if enable_vi {

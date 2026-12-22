@@ -1111,6 +1111,140 @@ pub struct NavTabItem<'a> {
     pub busy: bool,
 }
 
+/// `compact` = chỉ hiện biểu tượng (tooltip hiện tên).
+pub fn side_nav<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    current: &mut T,
+    items: &[(T, NavTabItem<'_>)],
+    compact: bool,
+) {
+    let any_busy = items.iter().any(|(_, it)| it.busy);
+    let p = if any_busy {
+        pulse_factor(ui.ctx(), 1.3)
+    } else {
+        0.0
+    };
+    let row_h = 36.0;
+    ui.spacing_mut().item_spacing.y = 3.0;
+    for (val, item) in items {
+        let selected = *current == *val;
+        let (rect, resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), row_h),
+            egui::Sense::click(),
+        );
+        let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::SelectableLabel,
+                true,
+                selected,
+                item.label,
+            )
+        });
+        if compact {
+            let hint = item.badge.as_ref().map_or_else(
+                || item.label.to_owned(),
+                |count| format!("{} ({count})", item.label),
+            );
+            resp = resp.on_hover_text(hint);
+        }
+        if resp.clicked() {
+            *current = *val;
+        }
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        let painter = ui.painter();
+        let fill = if selected {
+            colors::BG_WIDGET
+        } else if resp.hovered() || resp.has_focus() {
+            colors::BG_FAINT
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        painter.rect_filled(rect, egui::CornerRadius::same(8), fill);
+        if selected {
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.left(), rect.top() + 8.0),
+                egui::vec2(3.0, row_h - 16.0),
+            );
+            painter.rect_filled(bar, egui::CornerRadius::same(2), colors::ACCENT_CYAN);
+        }
+        let fg = if selected {
+            colors::OFF_WHITE
+        } else if resp.hovered() || resp.has_focus() {
+            colors::HEADER_ICON
+        } else {
+            colors::TEXT_MUTED
+        };
+        let icon_color = if selected { colors::ACCENT_CYAN } else { fg };
+        let icon_x = if compact {
+            rect.center().x
+        } else {
+            rect.left() + 20.0
+        };
+        painter.text(
+            egui::pos2(icon_x, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            item.icon,
+            FontId::proportional(15.0),
+            icon_color,
+        );
+        if !compact {
+            painter.text(
+                egui::pos2(rect.left() + 38.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                item.label,
+                FontId::proportional(theme::FONT_BUTTON),
+                fg,
+            );
+        }
+        let mut right = rect.right() - 10.0;
+        if let Some(badge) = &item.badge {
+            if compact {
+                painter.circle_filled(
+                    egui::pos2(rect.right() - 8.0, rect.top() + 8.0),
+                    4.0,
+                    colors::ACCENT_BLUE,
+                );
+            } else {
+                let galley = painter.layout_no_wrap(
+                    badge.clone(),
+                    FontId::proportional(11.0),
+                    colors::OFF_WHITE,
+                );
+                let size = galley.size() + egui::vec2(12.0, 4.0);
+                let pill = egui::Rect::from_min_size(
+                    egui::pos2(right - size.x, rect.center().y - size.y / 2.0),
+                    size,
+                );
+                painter.rect_filled(pill, egui::CornerRadius::same(9), colors::ACCENT_BLUE);
+                painter.galley(
+                    pill.center() - galley.size() / 2.0,
+                    galley,
+                    colors::OFF_WHITE,
+                );
+                right = pill.left() - 6.0;
+            }
+        }
+        if item.busy {
+            let alpha = (110.0 + 145.0 * p) as u8;
+            let dot = egui::Color32::from_rgba_unmultiplied(
+                colors::ACCENT_CYAN.r(),
+                colors::ACCENT_CYAN.g(),
+                colors::ACCENT_CYAN.b(),
+                alpha,
+            );
+            let pos = if compact {
+                egui::pos2(rect.right() - 8.0, rect.bottom() - 8.0)
+            } else {
+                egui::pos2(right - 4.0, rect.center().y)
+            };
+            painter.circle_filled(pos, 3.5, dot);
+        }
+    }
+}
+
 /// Modern horizontal pill navigation bar with active bottom highlight, optional
 /// count badges, and a pulsing dot for tabs running background tasks.
 pub fn main_nav_bar<T: Copy + PartialEq>(
@@ -1125,48 +1259,34 @@ pub fn main_nav_bar<T: Copy + PartialEq>(
         0.0
     };
 
+    let compact = ui.available_width() < 1100.0;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        for (idx, (val, item)) in items.iter().enumerate() {
+        ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+        ui.spacing_mut().button_padding.x = if compact { 7.0 } else { 12.0 };
+        // Keep the theme's hover and keyboard focus indicators.
+        let inactive = &mut ui.visuals_mut().widgets.inactive;
+        inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+        inactive.bg_stroke = egui::Stroke::NONE;
+
+        for (val, item) in items {
             let selected = *current == *val;
-            let text = if let Some(b) = &item.badge {
-                format!("{} {} ({b})", item.icon, item.label)
+            let mut text = if compact {
+                item.label.to_owned()
             } else {
                 format!("{} {}", item.icon, item.label)
             };
-            let fg = if selected {
-                colors::OFF_WHITE
-            } else {
-                colors::TEXT_MUTED
-            };
-            let bg = if selected {
-                colors::BG_WIDGET
-            } else {
-                egui::Color32::TRANSPARENT
-            };
-            let border = if selected {
-                egui::Stroke::new(1.0, colors::ACCENT_BLUE)
-            } else {
-                egui::Stroke::new(1.0, egui::Color32::TRANSPARENT)
-            };
-
-            let mut rich = egui::RichText::new(text).color(fg);
-            if selected {
-                rich = rich.strong();
+            if let Some(count) = &item.badge {
+                text.push_str(&format!(" ({count})"));
             }
-
+            let mut button = egui::Button::new(egui::RichText::new(text).strong())
+                .min_size(egui::vec2(0.0, 34.0))
+                .corner_radius(egui::CornerRadius::same(7));
+            if selected {
+                button = button.fill(colors::BG_WIDGET);
+            }
             let resp = ui
-                .push_id(idx, |ui| {
-                    ui.add(
-                        egui::Button::new(rich)
-                            .fill(bg)
-                            .stroke(border)
-                            .corner_radius(egui::CornerRadius::same(7)),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                })
-                .inner;
-
+                .add(button)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.clicked() {
                 *current = *val;
             }
@@ -1186,7 +1306,7 @@ pub fn main_nav_bar<T: Copy + PartialEq>(
                     dot_alpha,
                 );
                 ui.painter().circle_filled(
-                    egui::pos2(resp.rect.right() - 6.0, resp.rect.top() + 6.0),
+                    egui::pos2(resp.rect.right() - 5.0, resp.rect.top() + 5.0),
                     3.5,
                     dot_color,
                 );

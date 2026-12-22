@@ -10,8 +10,8 @@ use adb_client::hyperos::{
     StagedMtz, THEME_CATALOG, ThemeGuardStatus,
 };
 use adb_client::hyperos_noti::{
-    self, AppNotiHealth, DeepNotificationFixReport, HyperOsNotiScreen, NotiDiagnosticsReport,
-    NotificationFixOptions,
+    self, AppNotiHealth, DeepNotificationFixReport, FcmConnectionState, HyperOsNotiScreen,
+    NotiDiagnosticsReport, NotificationFixOptions,
 };
 use adb_client::hyperos_vi::{
     self, DeviceViProfile, DeviceViState, HealthCheckReport, MtzValidationReport,
@@ -84,6 +84,7 @@ enum HyperOsEvent {
     NotiActionMessage(Result<String, String>),
     MilletRead(Vec<String>),
     LocaleUpdated(Result<String, String>, LocaleStatus),
+    GalleryUpdated(Result<String, String>),
     PickedMtz(Option<PathBuf>),
     MtzDeployed(
         Result<StagedMtz, String>,
@@ -126,6 +127,9 @@ pub struct HyperOsDialog {
     device_info: Option<DeviceHyperOsInfo>,
     noti_items: Vec<NotificationAppState>,
     noti_scanned: bool,
+    noti_only_installed: bool,
+    noti_search: String,
+    noti_confirm_rollback: bool,
     custom_noti_input: String,
     noti_opts: NotificationFixOptions,
     noti_diag: Option<NotiDiagnosticsReport>,
@@ -221,6 +225,9 @@ impl Default for HyperOsDialog {
             device_info: None,
             noti_items,
             noti_scanned: false,
+            noti_only_installed: false,
+            noti_search: String::new(),
+            noti_confirm_rollback: false,
             custom_noti_input: String::new(),
             noti_opts: NotificationFixOptions::default(),
             noti_diag: None,
@@ -485,6 +492,11 @@ impl HyperOsDialog {
                     self.append_log(&format!("MILLET_NO_RESTRICT_APP ({} gói): {text}", items.len()));
                     self.status = format!("MILLET_NO_RESTRICT_APP hiện có {} gói.", items.len());
                     self.error = false;
+                }
+                HyperOsEvent::GalleryUpdated(result) => {
+                    self.busy = false;
+                    self.error = result.is_err();
+                    self.status = result.unwrap_or_else(|e| e);
                 }
                 HyperOsEvent::LocaleUpdated(res, loc_st) => {
                     self.busy = false;
@@ -1058,19 +1070,50 @@ impl HyperOsDialog {
                         if f.gms_installed { "GMS: Có" } else { "GMS: Thiếu" },
                         if f.gms_installed { colors::ACCENT_GREEN } else { colors::ACCENT_RED },
                     );
-                    ui_elements::status_pill(
-                        ui,
-                        if f.gms_persistent_running {
-                            "gms.persistent: Đang chạy"
-                        } else {
-                            "gms.persistent: ĐÃ TẮT"
-                        },
-                        if f.gms_persistent_running {
-                            colors::ACCENT_GREEN
-                        } else {
-                            colors::ACCENT_RED
-                        },
-                    );
+                    let (fcm_pill_text, fcm_pill_color) = match f.fcm_connection {
+                        FcmConnectionState::Connected => (
+                            if f.fcm_endpoint.is_empty() {
+                                "FCM: Đang kết nối".to_string()
+                            } else {
+                                format!("FCM: Kết nối ({})", f.fcm_endpoint)
+                            },
+                            colors::ACCENT_GREEN,
+                        ),
+                        FcmConnectionState::Disconnected => (
+                            "FCM: Mất kết nối".to_string(),
+                            colors::ACCENT_RED,
+                        ),
+                        FcmConnectionState::Unknown => {
+                            if f.gms_persistent_running {
+                                ("GMS nền: Đang chạy".to_string(), colors::ACCENT_GREEN)
+                            } else {
+                                ("GMS nền: ĐÃ TẮT".to_string(), colors::ACCENT_RED)
+                            }
+                        }
+                    };
+                    ui_elements::status_pill(ui, &fcm_pill_text, fcm_pill_color);
+                    if !f.fcm_heartbeat.is_empty() {
+                        ui_elements::status_pill(
+                            ui,
+                            &format!("HB: {}", f.fcm_heartbeat),
+                            colors::ACCENT_CYAN,
+                        );
+                    }
+                    if f.greezer_enabled {
+                        ui_elements::status_pill(
+                            ui,
+                            if f.gms_greezer_exempt {
+                                "Greezer: Nhả GMS"
+                            } else {
+                                "Greezer: Đang siết GMS"
+                            },
+                            if f.gms_greezer_exempt {
+                                colors::ACCENT_GREEN
+                            } else {
+                                colors::ACCENT_AMBER
+                            },
+                        );
+                    }
                     ui_elements::status_pill(
                         ui,
                         if f.gms_in_millet && f.gms_in_doze && f.gms_in_netpolicy {
@@ -1155,22 +1198,57 @@ impl HyperOsDialog {
                         item.selected = item.installed;
                     }
                 }
+                if ui
+                    .add_enabled(
+                        self.noti_diag.is_some(),
+                        egui::Button::new("Chọn app chưa đạt chuẩn"),
+                    )
+                    .clicked()
+                {
+                    if let Some(ref diag) = self.noti_diag {
+                        for item in &mut self.noti_items {
+                            let needs_fix = diag
+                                .apps
+                                .iter()
+                                .find(|a| a.package == item.package)
+                                .is_some_and(|h| h.installed && !h.is_healthy());
+                            item.selected = needs_fix;
+                        }
+                    }
+                }
                 if ui.button("Bỏ chọn hết").clicked() {
                     for item in &mut self.noti_items {
                         item.selected = false;
                     }
                 }
+                ui.checkbox(&mut self.noti_only_installed, "Chỉ hiện app đã cài");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.noti_search)
+                        .desired_width(160.0)
+                        .hint_text("Tìm app / package..."),
+                );
             });
 
             ui.add_space(6.0);
             let diag_apps: Option<&Vec<AppNotiHealth>> =
                 self.noti_diag.as_ref().map(|d| &d.apps);
+            let search_q = self.noti_search.trim().to_ascii_lowercase();
+            let only_installed = self.noti_only_installed && self.noti_scanned;
             egui::ScrollArea::vertical()
                 .id_salt("hyperos_noti_scroll")
-                .max_height(225.0)
+                .max_height(260.0)
                 .show(ui, |ui| {
                     let mut last_cat = String::new();
                     for item in &mut self.noti_items {
+                        if only_installed && !item.installed {
+                            continue;
+                        }
+                        if !search_q.is_empty()
+                            && !item.name.to_ascii_lowercase().contains(&search_q)
+                            && !item.package.to_ascii_lowercase().contains(&search_q)
+                        {
+                            continue;
+                        }
                         if item.category != last_cat {
                             if !last_cat.is_empty() {
                                 ui.add_space(4.0);
@@ -1212,6 +1290,11 @@ impl HyperOsDialog {
                                             if h.process_running {
                                                 ui_elements::status_pill(ui, "Đang chạy", colors::ACCENT_CYAN);
                                             }
+                                            match h.miui_autostart_ok {
+                                                Some(true) => ui_elements::status_pill(ui, "AutoStart", colors::ACCENT_GREEN),
+                                                Some(false) => ui_elements::status_pill(ui, "Tắt AutoStart", colors::ACCENT_AMBER),
+                                                None => {}
+                                            }
                                             if h.appops_bg_ok {
                                                 ui_elements::status_pill(ui, "Ops", colors::ACCENT_GREEN);
                                             }
@@ -1235,6 +1318,75 @@ impl HyperOsDialog {
                             }
                         });
                     }
+
+                    // Render live health for custom extra packages not in preset list
+                    if let Some(list) = diag_apps {
+                        let custom_rows: Vec<&AppNotiHealth> = list
+                            .iter()
+                            .filter(|h| !self.noti_items.iter().any(|it| it.package == h.package))
+                            .filter(|h| !only_installed || h.installed)
+                            .filter(|h| {
+                                search_q.is_empty()
+                                    || h.package.to_ascii_lowercase().contains(&search_q)
+                            })
+                            .collect();
+                        if !custom_rows.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new("▸ Gói tùy chọn đã chẩn đoán")
+                                    .color(colors::LOG_INFO)
+                                    .strong(),
+                            );
+                            for h in custom_rows {
+                                ui.horizontal(|ui| {
+                                    ui.label(format!("  • {}", h.package));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if h.installed
+                                            && ui
+                                                .add_enabled(can_act, egui::Button::new("Cài đặt").small())
+                                                .clicked()
+                                        {
+                                            open_app_details = Some(h.package.clone());
+                                        }
+                                        if h.installed {
+                                            ui_elements::status_pill(
+                                                ui,
+                                                h.bucket.label(),
+                                                if h.bucket.is_healthy() {
+                                                    colors::ACCENT_GREEN
+                                                } else {
+                                                    colors::ACCENT_AMBER
+                                                },
+                                            );
+                                            if h.process_running {
+                                                ui_elements::status_pill(ui, "Đang chạy", colors::ACCENT_CYAN);
+                                            }
+                                            match h.miui_autostart_ok {
+                                                Some(true) => ui_elements::status_pill(ui, "AutoStart", colors::ACCENT_GREEN),
+                                                Some(false) => ui_elements::status_pill(ui, "Tắt AutoStart", colors::ACCENT_AMBER),
+                                                None => {}
+                                            }
+                                            if h.appops_bg_ok {
+                                                ui_elements::status_pill(ui, "Ops", colors::ACCENT_GREEN);
+                                            }
+                                            if h.in_netpolicy {
+                                                ui_elements::status_pill(ui, "Net", colors::ACCENT_GREEN);
+                                            }
+                                            if h.in_doze {
+                                                ui_elements::status_pill(ui, "Doze", colors::ACCENT_GREEN);
+                                            }
+                                            if h.in_millet {
+                                                ui_elements::status_pill(ui, "MILLET", colors::ACCENT_BLUE);
+                                            }
+                                            ui_elements::status_pill(ui, "Đã cài", colors::ACCENT_GREEN);
+                                        } else {
+                                            ui.small("Chưa cài");
+                                        }
+                                    });
+                                });
+                            }
+                        }
+                    }
                 });
 
             ui.add_space(6.0);
@@ -1250,10 +1402,15 @@ impl HyperOsDialog {
             if let Some(ref rep) = self.noti_last_report {
                 ui.add_space(4.0);
                 if rep.dry_run_cmds.is_empty() {
+                    let perm_label = if rep.perm_applicable > 0 {
+                        format!(" · Quyền {}/{}", rep.perm_ok, rep.perm_applicable)
+                    } else {
+                        String::new()
+                    };
                     ui_elements::status_pill(
                         ui,
                         &format!(
-                            "Kết quả 7 tầng: MILLET={} ({} tổng) · Doze {}/{} · Bucket {}/{} · Net {}/{} · AppOps {}/{} · Quyền {}/{}",
+                            "Kết quả 7 tầng: MILLET={} ({} tổng) · Doze {}/{} · Bucket {}/{} · Net {}/{} · AppOps {}/{}{}",
                             if rep.millet_ok { "OK" } else { "Lỗi" },
                             rep.millet_total,
                             rep.doze_ok,
@@ -1264,11 +1421,20 @@ impl HyperOsDialog {
                             rep.total_pkgs,
                             rep.appops_ok,
                             rep.total_pkgs,
-                            rep.perm_ok,
-                            rep.total_pkgs
+                            perm_label,
                         ),
-                        colors::ACCENT_GREEN,
+                        if rep.security_exception_detected || !rep.millet_ok {
+                            colors::ACCENT_AMBER
+                        } else {
+                            colors::ACCENT_GREEN
+                        },
                     );
+                    if rep.security_exception_detected {
+                        ui.small(
+                            egui::RichText::new("⚠ Phát hiện SecurityException: hãy bật 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển trên HyperOS.")
+                                .color(colors::ACCENT_AMBER),
+                        );
+                    }
                 } else {
                     ui_elements::tool_subcard(ui, Some(colors::ACCENT_CYAN), |ui| {
                         ui.label(egui::RichText::new("Lệnh Dry-Run dự kiến:").strong());
@@ -1280,6 +1446,10 @@ impl HyperOsDialog {
             }
 
             ui.add_space(6.0);
+            let has_backup = self
+                .selected_serial
+                .as_deref()
+                .is_some_and(hyperos_noti::has_noti_backup);
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled_ui(can_act, |ui| {
@@ -1293,6 +1463,7 @@ impl HyperOsDialog {
                     .inner
                     .clicked()
                 {
+                    self.noti_confirm_rollback = false;
                     self.start_apply_deep_noti();
                 }
                 if ui
@@ -1301,11 +1472,33 @@ impl HyperOsDialog {
                 {
                     self.start_view_millet();
                 }
-                if ui
-                    .add_enabled(can_act, egui::Button::new("Khôi phục toàn bộ gốc"))
-                    .clicked()
-                {
-                    self.start_rollback_noti();
+                if !self.noti_confirm_rollback {
+                    let rb_btn = ui.add_enabled(
+                        can_act && has_backup,
+                        egui::Button::new("Khôi phục toàn bộ gốc"),
+                    );
+                    if rb_btn.clicked() {
+                        self.noti_confirm_rollback = true;
+                    }
+                    if !has_backup {
+                        rb_btn.on_disabled_hover_text("Chưa có bản sao lưu Fix Thông báo cho thiết bị này.");
+                    }
+                } else {
+                    ui.label(
+                        egui::RichText::new("Khôi phục cấu hình gốc?")
+                            .color(colors::ACCENT_AMBER)
+                            .strong(),
+                    );
+                    if ui
+                        .add_enabled(can_act, egui::Button::new("Xác nhận khôi phục"))
+                        .clicked()
+                    {
+                        self.noti_confirm_rollback = false;
+                        self.start_rollback_noti();
+                    }
+                    if ui.button("Hủy").clicked() {
+                        self.noti_confirm_rollback = false;
+                    }
                 }
                 if self.noti_applied {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1500,6 +1693,22 @@ impl HyperOsDialog {
     }
 
     fn render_vi_subtab_apply(&mut self, ui: &mut egui::Ui, can_act: bool) {
+        ui.group(|ui| {
+            use hyperos::GalleryLanguage::*;
+            ui.strong("Ngôn ngữ riêng cho Thư viện Xiaomi (Gallery · user 0)");
+            ui.label("Nếu Gallery hiện tiếng Ả Rập, thử tiếng Anh. Giữ nguyên theme và ngôn ngữ hệ thống.");
+            ui.horizontal_wrapped(|ui| {
+                for (label, language) in [
+                    ("Tiếng Anh", English),
+                    ("Tiếng Việt nếu có", Vietnamese),
+                    ("Theo hệ thống", System),
+                ] {
+                    if ui.add_enabled(can_act, egui::Button::new(label)).clicked() {
+                        self.start_gallery_language(language);
+                    }
+                }
+            });
+        });
         ui_elements::tool_card(ui, |ui| {
             ui_elements::section_header(
                 ui,
@@ -2651,6 +2860,27 @@ impl HyperOsDialog {
         self.dry_run_preview = cmds;
         self.status = status_msg;
         self.error = false;
+    }
+
+    fn start_gallery_language(&mut self, language: hyperos::GalleryLanguage) {
+        let Some(serial) = self.selected_serial.clone() else {
+            return;
+        };
+        if self.dry_run {
+            let cmds = language.commands().into_iter()
+                .map(|cmd| format!("adb -s {serial} shell {cmd}"))
+                .collect();
+            self.apply_dry_run_preview(cmds, "[Dry-Run] Chỉ đổi ngôn ngữ Gallery.".into());
+            return;
+        }
+        self.busy = true;
+        self.busy_label = "Đang đặt ngôn ngữ Gallery…".into();
+        let adb = self.adb_override();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = language.apply(adb.as_deref(), &serial);
+            let _ = tx.send(HyperOsEvent::GalleryUpdated(result));
+        });
     }
 
     fn start_set_locale(&mut self, tag: &str) {

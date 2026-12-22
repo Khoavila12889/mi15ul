@@ -16,6 +16,8 @@ mod session;
 mod tabs;
 mod theme;
 mod ui_elements;
+mod updater;
+mod wifi_noti;
 
 use adb_client::{Adb, DeviceState};
 use egui_tiles::Tree;
@@ -32,6 +34,7 @@ struct TerminalApp {
     logs_tree: Tree<PanelId>,
     layout_saver: layout_store::LayoutSaver,
     tab: MainTab,
+    sidebar_compact: bool,
 }
 
 impl TerminalApp {
@@ -53,6 +56,7 @@ impl TerminalApp {
             overview_tree,
             logs_tree,
             layout_saver: layout_store::LayoutSaver::default(),
+            sidebar_compact: false,
             tab: layout_store::load_selected_tab(),
         }
     }
@@ -74,6 +78,7 @@ impl TerminalApp {
 impl eframe::App for TerminalApp {
     fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         self.inner.tick(ctx);
+        self.tools.ota.tick(ctx);
 
         if let Some(tab) = self.inner.requested_tab.take() {
             self.switch_tab(tab);
@@ -114,6 +119,24 @@ impl eframe::App for TerminalApp {
                             .strong()
                             .color(theme::colors::ACCENT_CYAN),
                     );
+                    ui.label(
+                        eframe::egui::RichText::new(format!("v{}", updater::CURRENT_VERSION))
+                            .small()
+                            .color(theme::colors::FOOTER_TEXT),
+                    );
+                    if let Some(new_ver) = self.tools.ota.available_version().map(str::to_string) {
+                        if ui_elements::accent_button(
+                            ui,
+                            &format!("⬆ v{new_ver}"),
+                            theme::colors::ACCENT_GREEN,
+                        )
+                        .on_hover_text("Có bản cập nhật mới — mở tab Công cụ để tải & cài đặt")
+                        .clicked()
+                        {
+                            self.tools.open_updates();
+                            self.switch_tab(MainTab::Tools);
+                        }
+                    }
                     ui.separator();
                     ui.label(
                         eframe::egui::RichText::new(i18n::t("panel.devices"))
@@ -238,43 +261,90 @@ impl eframe::App for TerminalApp {
             }
         }
 
-        let tab_frame = eframe::egui::Frame::default()
-            .fill(theme::colors::PANEL_BG)
-            .inner_margin(eframe::egui::Margin::symmetric(12, 6));
-        eframe::egui::TopBottomPanel::top("dashboard_tabs")
-            .frame(tab_frame)
-            .show_separator_line(true)
-            .show(ctx, |ui| {
-                let apk_q = self.inner.apk.queue_len();
-                let items: Vec<(MainTab, ui_elements::NavTabItem<'_>)> = MainTab::ALL
-                    .iter()
-                    .map(|&tab| {
-                        let (badge, busy) = match tab {
-                            MainTab::Apps => (
-                                (apk_q > 0).then(|| apk_q.to_string()),
-                                self.inner.apk.is_busy(),
-                            ),
-                            MainTab::HyperOs => (None, self.inner.hyperos.is_busy()),
-                            MainTab::Flash => (None, self.inner.flash.is_busy()),
-                            _ => (None, false),
-                        };
-                        (
-                            tab,
-                            ui_elements::NavTabItem {
-                                label: tab.title(),
-                                icon: tab.icon(),
-                                badge,
-                                busy,
-                            },
-                        )
-                    })
-                    .collect();
-                let mut current = self.tab;
-                ui_elements::main_nav_bar(ui, &mut current, &items);
-                if current != self.tab {
-                    self.switch_tab(current);
-                }
-            });
+        use eframe::egui;
+        let apk_q = self.inner.apk.queue_len();
+        self.inner.wifi_noti.poll(ctx);
+        let noti_unread = self.inner.wifi_noti.unread_count();
+        let items: Vec<(MainTab, ui_elements::NavTabItem<'_>)> = MainTab::ALL
+            .iter()
+            .map(|&tab| {
+                let (badge, busy) = match tab {
+                    MainTab::Apps => (
+                        (apk_q > 0).then(|| apk_q.to_string()),
+                        self.inner.apk.is_busy(),
+                    ),
+                    MainTab::HyperOs => (None, self.inner.hyperos.is_busy()),
+                    MainTab::Notifications => {
+                        ((noti_unread > 0).then(|| noti_unread.to_string()), false)
+                    }
+                    MainTab::Flash => (None, self.inner.flash.is_busy()),
+                    _ => (None, false),
+                };
+                (
+                    tab,
+                    ui_elements::NavTabItem {
+                        label: tab.title(),
+                        icon: tab.icon(),
+                        badge,
+                        busy,
+                    },
+                )
+            })
+            .collect();
+        let mut current = self.tab;
+        let compact = self.sidebar_compact;
+        let nav_frame = egui::Frame::default().fill(theme::colors::PANEL_BG);
+        if ctx.available_rect().width() < 1100.0 {
+            egui::TopBottomPanel::top("dashboard_tabs")
+                .frame(nav_frame.inner_margin(egui::Margin::symmetric(12, 6)))
+                .show_separator_line(true)
+                .show(ctx, |ui| {
+                    ui_elements::main_nav_bar(ui, &mut current, &items)
+                });
+        } else {
+            egui::SidePanel::left("nav_sidebar")
+                .frame(
+                    nav_frame
+                        .inner_margin(egui::Margin::symmetric(if compact { 6 } else { 12 }, 12)),
+                )
+                .resizable(false)
+                .exact_width(if compact { 60.0 } else { 236.0 })
+                .show_separator_line(true)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        if !compact {
+                            ui.label(
+                                egui::RichText::new("CHỨC NĂNG")
+                                    .size(12.0)
+                                    .color(theme::colors::TEXT_MUTED),
+                            );
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (icon, hint) = if compact {
+                                ("»", "Mở rộng thanh bên")
+                            } else {
+                                ("«", "Thu gọn thanh bên")
+                            };
+                            if ui
+                                .add_sized([36.0, 32.0], egui::Button::new(icon))
+                                .on_hover_text(hint)
+                                .clicked()
+                            {
+                                self.sidebar_compact = !compact;
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui_elements::side_nav(ui, &mut current, &items, compact);
+                        });
+                });
+        }
+        if current != self.tab {
+            self.switch_tab(current);
+        }
 
         // AI provider settings live as a docked sheet inside the Log & Lỗi
         // tab (opened from the Insight panel's Configure action).
@@ -348,6 +418,13 @@ impl eframe::App for TerminalApp {
                                 self.inner.hyperos.show_in(ui, ctx);
                             });
                     }
+                    MainTab::Notifications => {
+                        eframe::egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                self.inner.wifi_noti.show_in(ui, ctx);
+                            });
+                    }
                     MainTab::Flash => {
                         eframe::egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
@@ -357,7 +434,9 @@ impl eframe::App for TerminalApp {
                             });
                     }
                     MainTab::Tools => {
+                        let page = self.tools.navigation(ui);
                         eframe::egui::ScrollArea::vertical()
+                            .id_salt(("tool_page", page))
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 let serial = self.inner.roster.selected_serial.clone();
@@ -371,8 +450,9 @@ impl eframe::App for TerminalApp {
                                 ) {
                                     goto = Some(tab);
                                 }
-                                ui.add_space(8.0);
-                                self.inner.backup.show_in(ui, ctx);
+                                if page == panels::advanced_tools::ToolPage::Backup {
+                                    self.inner.backup.show_in(ui, ctx);
+                                }
                             });
                     }
                 });

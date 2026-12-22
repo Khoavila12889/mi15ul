@@ -11,16 +11,18 @@ pub enum MainTab {
     Logs,
     Apps,
     HyperOs,
+    Notifications,
     Flash,
     Tools,
 }
 
 impl MainTab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Logs,
         Self::Apps,
         Self::HyperOs,
+        Self::Notifications,
         Self::Flash,
         Self::Tools,
     ];
@@ -32,6 +34,7 @@ impl MainTab {
             MainTab::Logs => "Logs",
             MainTab::Apps => "Apps",
             MainTab::HyperOs => "HyperOs",
+            MainTab::Notifications => "Notifications",
             MainTab::Flash => "Flash",
             MainTab::Tools => "Tools",
         }
@@ -50,6 +53,7 @@ impl MainTab {
             MainTab::Logs => i18n::t("tab.logs"),
             MainTab::Apps => i18n::t("tab.apps"),
             MainTab::HyperOs => i18n::t("tab.hyperos"),
+            MainTab::Notifications => i18n::t("tab.notifications"),
             MainTab::Flash => i18n::t("tab.flash"),
             MainTab::Tools => i18n::t("tab.tools"),
         }
@@ -62,6 +66,7 @@ impl MainTab {
             MainTab::Logs => "▸",
             MainTab::Apps => "▪",
             MainTab::HyperOs => "★",
+            MainTab::Notifications => "◉",
             MainTab::Flash => "▶",
             MainTab::Tools => "≡",
         }

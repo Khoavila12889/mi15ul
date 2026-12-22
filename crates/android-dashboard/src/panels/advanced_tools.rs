@@ -85,8 +85,20 @@ struct ResultMessage {
     serial: String,
     text: String,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ToolPage {
+    Device,
+    Backup,
+    Localization,
+    Zalo,
+    Updates,
+}
+
 pub struct AdvancedTools {
+    page: ToolPage,
+    localization: super::localization::Panel,
     zalo: super::zalo_cleanup::ZaloCleanup,
+    pub ota: super::ota_updater::OtaPanel,
     config: Config,
     package: String,
     output: String,
@@ -101,7 +113,10 @@ impl Default for AdvancedTools {
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or_default();
         Self {
+            page: ToolPage::Device,
+            localization: Default::default(),
             zalo: Default::default(),
+            ota: Default::default(),
             config,
             package: String::new(),
             output: String::new(),
@@ -125,12 +140,57 @@ pub(super) fn run_report(
     timeout: Duration,
     path: &PathBuf,
 ) -> Result<String, String> {
+    run_report_inner(adb, serial, args, None, timeout, path)
+}
+pub(super) fn run_report_stdin(
+    adb: &str,
+    serial: &str,
+    args: &[String],
+    stdin_path: &PathBuf,
+    timeout: Duration,
+    path: &PathBuf,
+) -> Result<String, String> {
+    run_report_inner(adb, serial, args, Some(stdin_path), timeout, path)
+}
+fn report_preview(reader: impl Read, limit: usize) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > limit;
+    if truncated {
+        bytes.truncate(limit);
+        if let Err(err) = std::str::from_utf8(&bytes) {
+            if err.error_len().is_none() {
+                bytes.truncate(err.valid_up_to());
+            }
+        }
+    }
+    let mut text = String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned());
+    if truncated {
+        text.push_str("\n");
+        text.push_str(&i18n::t("advanced.preview_truncated"));
+    }
+    Ok(text)
+}
+
+fn run_report_inner(
+    adb: &str,
+    serial: &str,
+    args: &[String],
+    stdin_path: Option<&PathBuf>,
+    timeout: Duration,
+    path: &PathBuf,
+) -> Result<String, String> {
     let file = File::create(path).map_err(|e| e.to_string())?;
     let stderr = file.try_clone().map_err(|e| e.to_string())?;
+    let stdin = match stdin_path {
+        Some(p) => Stdio::from(File::open(p).map_err(|e| e.to_string())?),
+        None => Stdio::null(),
+    };
     let mut child = command(adb)
         .args(["-s", serial])
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(file)
         .stderr(stderr)
         .spawn()
@@ -142,11 +202,21 @@ pub(super) fn run_report(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) if start.elapsed() < timeout => std::thread::sleep(
+                timeout
+                    .saturating_sub(start.elapsed())
+                    .min(Duration::from_millis(100)),
+            ),
             other => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let err_s = format!("{other:?}");
+                let err_s = match other {
+                    Err(err) => err.to_string(),
+                    Ok(_) => i18n::tf(
+                        "advanced.timeout",
+                        &[("seconds", &timeout.as_secs_f64().to_string())],
+                    ),
+                };
                 let p_s = path.display().to_string();
                 return Err(i18n::tf(
                     "advanced.cmd_stopped",
@@ -155,13 +225,9 @@ pub(super) fn run_report(
             }
         }
     };
-    let mut bytes = Vec::new();
-    File::open(path)
-        .map_err(|e| e.to_string())?
-        .take(512 * 1024)
-        .read_to_end(&mut bytes)
+    let text = File::open(path)
+        .and_then(|file| report_preview(file, 512 * 1024))
         .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&bytes);
     if !status.success() {
         let st_s = status.to_string();
         let p_s = path.display().to_string();
@@ -207,6 +273,27 @@ impl AdvancedTools {
     /// Renders the remaining advanced tools inside the Tools main tab.
     /// Returns a main tab to switch to when the user picks a feature that
     /// now lives in its own tab (HyperOS).
+    pub(crate) fn open_updates(&mut self) {
+        self.page = ToolPage::Updates;
+    }
+
+    pub(crate) fn navigation(&mut self, ui: &mut egui::Ui) -> ToolPage {
+        let ota = if self.ota.available_version().is_some() {
+            "Cập nhật OTA • Mới"
+        } else {
+            "Cập nhật OTA"
+        };
+        ui_elements::sub_tab_pills(ui, &mut self.page, &[
+            (ToolPage::Device, "Thiết bị"),
+            (ToolPage::Backup, "Sao lưu"),
+            (ToolPage::Localization, "Việt hóa"),
+            (ToolPage::Zalo, "Dọn dẹp Zalo"),
+            (ToolPage::Updates, ota),
+        ]);
+        ui.add_space(8.0);
+        self.page
+    }
+
     pub fn show_in(
         &mut self,
         ui: &mut egui::Ui,
@@ -241,6 +328,22 @@ impl AdvancedTools {
                 self.mirror = None;
             }
         }
+        match self.page {
+            ToolPage::Device => {}
+            ToolPage::Backup => return None,
+            ToolPage::Updates => {
+                self.ota.show(ui, ctx);
+                return None;
+            }
+            ToolPage::Localization => {
+                ui_elements::tool_card(ui, |ui| self.localization.show(ui, ctx));
+                return None;
+            }
+            ToolPage::Zalo => {
+                ui_elements::tool_card(ui, |ui| self.zalo.show(ui, serial, &self.config.adb));
+                return None;
+            }
+        }
         let mut goto: Option<MainTab> = None;
         {
             let ui = &mut *ui;
@@ -268,10 +371,6 @@ impl AdvancedTools {
                             }
                         });
                     });
-                });
-                ui.add_space(6.0);
-                ui_elements::tool_card(ui, |ui| {
-                    self.zalo.show(ui, serial, &self.config.adb);
                 });
                 ui.add_space(6.0);
                 ui_elements::tool_card(ui, |ui| {
@@ -332,17 +431,13 @@ impl AdvancedTools {
                                 Ok(c) => {
                                     self.mirror = Some(c);
                                     self.mirror_device = s.into();
-                                    self.output = i18n::tf(
-                                        "advanced.scrcpy_started",
-                                        &[("serial", s)],
-                                    );
+                                    self.output =
+                                        i18n::tf("advanced.scrcpy_started", &[("serial", s)]);
                                 }
                                 Err(e) => {
                                     let err_s = e.to_string();
-                                    self.output = i18n::tf(
-                                        "advanced.scrcpy_err",
-                                        &[("err", &err_s)],
-                                    );
+                                    self.output =
+                                        i18n::tf("advanced.scrcpy_err", &[("err", &err_s)]);
                                 }
                             }
                         }
@@ -392,9 +487,21 @@ impl AdvancedTools {
                             for (label, name, cmd) in [
                                 (i18n::t("advanced.diag_cpu"), "cpu", "top -b -n 1 -m 20"),
                                 (i18n::t("advanced.diag_mem"), "memory", "dumpsys meminfo"),
-                                (i18n::t("advanced.diag_battery"), "battery", "dumpsys battery"),
-                                (i18n::t("advanced.diag_storage"), "storage", "df -h /data /sdcard"),
-                                (i18n::t("advanced.diag_apps"), "packages", "pm list packages -i"),
+                                (
+                                    i18n::t("advanced.diag_battery"),
+                                    "battery",
+                                    "dumpsys battery",
+                                ),
+                                (
+                                    i18n::t("advanced.diag_storage"),
+                                    "storage",
+                                    "df -h /data /sdcard",
+                                ),
+                                (
+                                    i18n::t("advanced.diag_apps"),
+                                    "packages",
+                                    "pm list packages -i",
+                                ),
                             ] {
                                 if ui.button(label).clicked() {
                                     self.start(
@@ -523,6 +630,14 @@ impl Drop for AdvancedTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_handles_utf8_boundaries() {
+        assert_eq!(report_preview("aế".as_bytes(), 4).unwrap(), "aế");
+        let preview = report_preview("aế".as_bytes(), 3).unwrap();
+        assert!(preview.starts_with("a\n"));
+        assert!(!preview.contains('�'));
+        assert_eq!(report_preview(&[0xff][..], 1).unwrap(), "�");
+    }
     #[test]
     fn package_input_cannot_inject_remote_shell_commands() {
         assert!(valid_package("com.android.settings"));

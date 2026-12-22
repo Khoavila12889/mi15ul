@@ -28,6 +28,7 @@ pub struct App {
     pub flash: crate::panels::flash::FlashDialog,
     pub apk: crate::panels::apk_installer::ApkInstallerDialog,
     pub hyperos: crate::panels::hyperos::HyperOsDialog,
+    pub wifi_noti: crate::panels::wifi_noti::WifiNotiPanel,
     pub settings: SettingsDialog,
     /// Tab chính mà một panel muốn chuyển tới (ví dụ nút "Dọn ứng dụng…"
     /// ở Chi tiết bộ nhớ chuyển sang tab Ứng dụng). `TerminalApp` đọc và
@@ -52,6 +53,7 @@ impl App {
             flash: crate::panels::flash::FlashDialog::default(),
             apk: crate::panels::apk_installer::ApkInstallerDialog::default(),
             hyperos: crate::panels::hyperos::HyperOsDialog::default(),
+            wifi_noti: crate::panels::wifi_noti::WifiNotiPanel::default(),
             settings: SettingsDialog::default(),
             requested_tab: None,
         }

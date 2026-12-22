@@ -1,4 +1,5 @@
 pub mod advanced_tools;
+mod localization;
 pub mod apk_installer;
 pub mod apps;
 pub mod backup;
@@ -9,8 +10,10 @@ pub mod hyperos;
 pub mod insight;
 pub mod logcat;
 pub mod network;
+pub mod ota_updater;
 pub mod ram;
 pub mod settings;
 pub mod storage;
 pub mod traffic;
+pub mod wifi_noti;
 mod zalo_cleanup;

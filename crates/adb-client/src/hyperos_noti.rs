@@ -17,8 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::hyperos::{
-    self, NOTIFICATION_APPS, get_setting, is_valid_package, parse_millet_list,
-    resolve_adb_verified, run_adb_shell, safe_serial,
+    self, NOTIFICATION_APPS, is_valid_package, parse_millet_list, resolve_adb_verified,
+    run_adb_shell, safe_serial,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,6 +77,14 @@ impl Default for StandbyBucket {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FcmConnectionState {
+    #[default]
+    Unknown,
+    Connected,
+    Disconnected,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppNotiHealth {
     pub package: String,
@@ -87,9 +95,28 @@ pub struct AppNotiHealth {
     pub in_doze: bool,
     pub in_netpolicy: bool,
     pub appops_bg_ok: bool,
+    #[serde(default)]
+    pub miui_autostart_ok: Option<bool>,
+    #[serde(default)]
+    pub greezer_exempt: bool,
+    #[serde(default)]
+    pub greezer_frozen_secs: u64,
     pub process_running: bool,
     pub bucket: StandbyBucket,
     pub uid: Option<String>,
+}
+
+impl AppNotiHealth {
+    /// Returns true if the installed app passes all key background & notification layers.
+    pub fn is_healthy(&self) -> bool {
+        self.installed
+            && self.in_millet
+            && self.in_doze
+            && self.in_netpolicy
+            && self.appops_bg_ok
+            && self.bucket.is_healthy()
+            && self.miui_autostart_ok != Some(false)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -97,6 +124,18 @@ pub struct FcmHealthReport {
     pub gms_installed: bool,
     pub gsf_installed: bool,
     pub gms_persistent_running: bool,
+    #[serde(default)]
+    pub fcm_connection: FcmConnectionState,
+    #[serde(default)]
+    pub fcm_endpoint: String,
+    #[serde(default)]
+    pub fcm_heartbeat: String,
+    #[serde(default)]
+    pub fcm_last_ping: String,
+    #[serde(default)]
+    pub greezer_enabled: bool,
+    #[serde(default)]
+    pub gms_greezer_exempt: bool,
     pub gms_in_millet: bool,
     pub gms_in_doze: bool,
     pub gms_in_netpolicy: bool,
@@ -123,6 +162,14 @@ pub struct DeepNotificationFixReport {
     pub bucket_ok: usize,
     pub appops_ok: usize,
     pub perm_ok: usize,
+    #[serde(default)]
+    pub perm_applicable: usize,
+    #[serde(default)]
+    pub security_exception_detected: bool,
+    #[serde(default)]
+    pub powerkeeper_tamed: Option<bool>,
+    #[serde(default)]
+    pub freezer_disabled: Option<bool>,
     pub fcm_ping_sent: bool,
     pub total_pkgs: usize,
     pub dry_run_cmds: Vec<String>,
@@ -133,8 +180,16 @@ pub struct NotiBackupRecord {
     pub saved_at_epoch: u64,
     pub millet_original: String,
     pub cached_freezer_original: String,
+    #[serde(default)]
+    pub power_supersave_original: String,
+    #[serde(default)]
+    pub miui_sleep_mode_original: String,
     pub touched_packages: Vec<String>,
     pub whitelisted_uids: Vec<String>,
+    #[serde(default)]
+    pub added_doze_packages: Vec<String>,
+    #[serde(default)]
+    pub added_netpolicy_uids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +215,10 @@ fn noti_backup_path(serial: &str) -> PathBuf {
     hyperos::default_backups_dir().join(format!("{}_noti_backup.json", safe_serial(serial)))
 }
 
+pub fn has_noti_backup(serial: &str) -> bool {
+    noti_backup_path(serial).is_file()
+}
+
 fn load_noti_backup(serial: &str) -> Option<NotiBackupRecord> {
     let p = noti_backup_path(serial);
     fs::read_to_string(p)
@@ -175,6 +234,11 @@ fn save_noti_backup(serial: &str, rec: &NotiBackupRecord) {
     if let Ok(bytes) = serde_json::to_vec_pretty(rec) {
         let _ = fs::write(p, bytes);
     }
+}
+
+fn remove_noti_backup(serial: &str) {
+    let p = noti_backup_path(serial);
+    let _ = fs::remove_file(p);
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +314,202 @@ pub fn parse_deviceidle_whitelist(raw: &str) -> HashSet<String> {
     out
 }
 
+/// Parses only `user,<pkg>,<uid>` entries from `dumpsys deviceidle whitelist`
+/// so rollback never strips system/pre-existing user whitelist entries.
+pub fn parse_deviceidle_user_whitelist(raw: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let mut parts = trimmed.split(',');
+        if let (Some(tag), Some(pkg_part)) = (parts.next(), parts.next()) {
+            if tag.trim().eq_ignore_ascii_case("user") {
+                let pkg = pkg_part.trim();
+                if is_valid_package(pkg) {
+                    out.insert(pkg.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parses `ps -A -o NAME` output into normalized lowercase process names,
+/// avoiding substring false positives (e.g. `com.a.b` matching `com.a.b.overlay`).
+pub fn parse_running_processes(raw: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("name") || trimmed.starts_with('[') {
+            continue;
+        }
+        if let Some(tok) = trimmed.split_whitespace().next() {
+            if !tok.is_empty() && !tok.starts_with('[') {
+                out.insert(tok.to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
+/// Checks whether `pkg` has an exact main process or `<pkg>:<subproc>` process running.
+pub fn is_package_process_running(procs: &HashSet<String>, pkg: &str) -> bool {
+    let p = pkg.to_ascii_lowercase();
+    if procs.contains(&p) {
+        return true;
+    }
+    let prefix = format!("{p}:");
+    procs.iter().any(|name| name.starts_with(&prefix))
+}
+
+/// Strictly parses `cmd appops get <pkg> <OP>` output.
+/// Returns `Some(true)` on `allow`, `Some(false)` on `ignore`/`deny`/`foreground`,
+/// and `None` on `No operations.`, `default`, errors, or empty output.
+pub fn parse_appop_allowed(raw: &str) -> Option<bool> {
+    let low = raw.to_ascii_lowercase();
+    let trimmed = low.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("no operations")
+        || trimmed.contains("error:")
+        || trimmed.contains("exception")
+    {
+        return None;
+    }
+    if trimmed.contains(": allow") || trimmed == "allow" {
+        return Some(true);
+    }
+    if trimmed.contains(": ignore")
+        || trimmed.contains(": deny")
+        || trimmed.contains(": foreground")
+        || trimmed == "ignore"
+        || trimmed == "deny"
+    {
+        return Some(false);
+    }
+    None
+}
+
+/// Parses `dumpsys activity service com.google.android.gms/.gcm.GcmService` output
+/// to detect live FCM socket connectivity (essential on HyperOS 4.0 / Android 16+ where
+/// GcmService runs inside `com.google.android.gms` instead of `com.google.android.gms.persistent`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GcmServiceStatus {
+    pub service_running: bool,
+    pub connection: FcmConnectionState,
+    pub endpoint: String,
+    pub heartbeat: String,
+    pub last_ping: String,
+}
+
+pub fn parse_gcm_service_dump(raw: &str) -> GcmServiceStatus {
+    let mut st = GcmServiceStatus::default();
+    if raw.trim().is_empty() || raw.contains("(nothing)") {
+        return st;
+    }
+    let mut saw_client = false;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.starts_with("SERVICE com.google.android.gms/.gcm.GcmService")
+            && t.contains("pid=")
+            && !t.contains("pid=0")
+        {
+            st.service_running = true;
+        }
+        if t.starts_with("Client:") {
+            saw_client = true;
+        }
+        if let Some(rest) = t.strip_prefix("connected=") {
+            let val = rest.trim();
+            if !val.is_empty()
+                && !val.eq_ignore_ascii_case("false")
+                && !val.eq_ignore_ascii_case("null")
+                && !val.eq_ignore_ascii_case("none")
+            {
+                st.connection = FcmConnectionState::Connected;
+                st.endpoint = val.replace(",port=", ":");
+            } else {
+                st.connection = FcmConnectionState::Disconnected;
+            }
+        } else if t.eq_ignore_ascii_case("Not connected")
+            || t.starts_with("Not connected ")
+            || t.starts_with("disconnected")
+        {
+            if st.connection != FcmConnectionState::Connected {
+                st.connection = FcmConnectionState::Disconnected;
+            }
+        } else if let Some(rest) = t.strip_prefix("Heartbeat:") {
+            if st.heartbeat.is_empty() {
+                st.heartbeat = rest.trim().to_string();
+            }
+        } else if let Some(rest) = t.strip_prefix("Last ping:") {
+            if st.last_ping.is_empty() {
+                st.last_ping = rest.trim().to_string();
+            }
+        }
+    }
+    if saw_client && st.connection == FcmConnectionState::Unknown {
+        st.connection = FcmConnectionState::Disconnected;
+    }
+    st
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GreezerAppStats {
+    pub exempt: bool,
+    pub frozen_secs: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GreezerSummary {
+    pub enabled: bool,
+    pub apps: HashMap<String, GreezerAppStats>,
+}
+
+/// Parses filtered `dumpsys greezer` output to verify whether HyperOS GreezeManager
+/// actually honors `NO_RESTRICT_APP` for each package (ignoring isolated `uid >= 90000` entries).
+pub fn parse_greezer_dump(raw: &str) -> GreezerSummary {
+    let mut out = GreezerSummary::default();
+    let mut current_pkg: Option<String> = None;
+
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.starts_with("enable=true") || t.starts_with("MilletEnable=true") {
+            out.enabled = true;
+            continue;
+        }
+        if t.starts_with('[') {
+            if let Some((pkg_part, rest)) = t.strip_prefix('[').and_then(|s| s.split_once(']')) {
+                let pkg = pkg_part.trim();
+                let uid_num: Option<u32> = rest
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("uid="))
+                    .and_then(|u| u.parse().ok());
+                if is_valid_package(pkg) && uid_num.is_none_or(|u| u < 90000) {
+                    current_pkg = Some(pkg.to_string());
+                    out.apps.entry(pkg.to_string()).or_default();
+                } else {
+                    current_pkg = None;
+                }
+            } else {
+                current_pkg = None;
+            }
+            continue;
+        }
+        if let Some(ref pkg) = current_pkg {
+            if let Some(st) = out.apps.get_mut(pkg) {
+                if let Some(fz) = t.strip_prefix("frozen=") {
+                    let digits: String = fz.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    if let Ok(secs) = digits.parse::<u64>() {
+                        st.frozen_secs = secs;
+                    }
+                } else if t.starts_with("latestNoControl:") && t.contains("NO_RESTRICT_APP") {
+                    st.exempt = true;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Parses `cmd netpolicy list restrict-background-whitelist` output for numeric UIDs.
 pub fn parse_netpolicy_uids(raw: &str) -> HashSet<String> {
     let mut out = HashSet::new();
@@ -300,10 +560,20 @@ pub fn evaluate_fcm_bottlenecks(fcm: &FcmHealthReport) -> Vec<String> {
             "Thiếu Google Play Services (GMS) hoặc GSF — hãy bật Dịch vụ Google cơ bản trong Cài đặt.".into(),
         );
     } else {
-        if !fcm.gms_persistent_running {
-            issues.push(
-                "Tiến trình đẩy FCM (com.google.android.gms.persistent) KHÔNG chạy nền — push Google/Zalo/Ngân hàng sẽ đến rất trễ khi tắt màn hình.".into(),
-            );
+        match fcm.fcm_connection {
+            FcmConnectionState::Connected => {}
+            FcmConnectionState::Disconnected => {
+                issues.push(
+                    "FCM (GcmService) hiện KHÔNG kết nối tới mtalk.google.com:5228 — hãy bấm [Đánh thức FCM ngay] hoặc kiểm tra mạng/VPN.".into(),
+                );
+            }
+            FcmConnectionState::Unknown => {
+                if !fcm.gms_persistent_running {
+                    issues.push(
+                        "Tiến trình đẩy FCM (GMS/GcmService) KHÔNG chạy nền — push Google/Zalo/Ngân hàng sẽ đến rất trễ khi tắt màn hình.".into(),
+                    );
+                }
+            }
         }
         if !fcm.gms_in_millet {
             issues.push("GMS (com.google.android.gms) chưa nằm trong MILLET_NO_RESTRICT_APP — HyperOS có thể đóng băng FCM.".into());
@@ -325,9 +595,19 @@ pub fn evaluate_fcm_bottlenecks(fcm: &FcmHealthReport) -> Vec<String> {
         issues.push("Đang bật Trình tiết kiệm dữ liệu (Data Saver) — mạng nền của app chưa whitelist sẽ bị chặn.".into());
     }
     if fcm.powerkeeper_running {
-        issues.push(
-            "PowerKeeper (com.miui.powerkeeper) đang chạy — nên bấm [Mở Tự khởi chạy] & [Không hạn chế pin] cho Zalo/Messenger/Ngân hàng để triệt để.".into(),
-        );
+        let gms_protected = fcm.gms_installed
+            && fcm.gms_in_millet
+            && fcm.gms_in_doze
+            && fcm.gms_in_netpolicy
+            && fcm.gms_bucket.is_healthy()
+            && (!fcm.greezer_enabled || fcm.gms_greezer_exempt)
+            && (fcm.fcm_connection == FcmConnectionState::Connected
+                || (fcm.fcm_connection == FcmConnectionState::Unknown && fcm.gms_persistent_running));
+        if !gms_protected {
+            issues.push(
+                "PowerKeeper (com.miui.powerkeeper) đang chạy và GMS chưa được miễn trừ đầy đủ — hãy chạy [Áp dụng Fix Thông báo 7 tầng] + [Mở Tự khởi chạy] & [Không hạn chế pin].".into(),
+            );
+        }
     }
     issues
 }
@@ -401,6 +681,10 @@ echo "FREEZER=$(settings get global cached_apps_freezer 2>/dev/null)"
 echo "IDLE=$(dumpsys deviceidle get deep 2>/dev/null)"
 echo "===PS==="
 ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
+echo "===GCM==="
+dumpsys activity service com.google.android.gms/.gcm.GcmService 2>/dev/null | head -n 25
+echo "===GREEZER==="
+dumpsys greezer 2>/dev/null | grep -E "enable=|MilletEnable=|\] uid=|frozen=|latestNoControl:"
 "#;
 
     let (ok, out1) = run_adb_shell(&adb, serial, batch1, Duration::from_secs(20))?;
@@ -418,6 +702,8 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
         DataSaver,
         Sys,
         Ps,
+        Gcm,
+        Greezer,
     }
     let mut sec = Sec::None;
     let mut pkgs_raw = String::new();
@@ -428,6 +714,8 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
     let mut cached_freezer = String::new();
     let mut device_idle = String::new();
     let mut ps_raw = String::new();
+    let mut gcm_raw = String::new();
+    let mut greezer_raw = String::new();
 
     for line in out1.lines() {
         let t = line.trim_end_matches('\r');
@@ -439,6 +727,8 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
             "===DATASAVER===" => { sec = Sec::DataSaver; continue; }
             "===SYS===" => { sec = Sec::Sys; continue; }
             "===PS===" => { sec = Sec::Ps; continue; }
+            "===GCM===" => { sec = Sec::Gcm; continue; }
+            "===GREEZER===" => { sec = Sec::Greezer; continue; }
             _ => {}
         }
         match sec {
@@ -455,6 +745,8 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
                 }
             }
             Sec::Ps => { ps_raw.push_str(t); ps_raw.push('\n'); }
+            Sec::Gcm => { gcm_raw.push_str(t); gcm_raw.push('\n'); }
+            Sec::Greezer => { greezer_raw.push_str(t); greezer_raw.push('\n'); }
             Sec::None => {}
         }
     }
@@ -463,7 +755,9 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
     let millet_set: HashSet<String> = parse_millet_list(&millet_raw).into_iter().collect();
     let doze_set = parse_deviceidle_whitelist(&doze_raw);
     let net_uids = parse_netpolicy_uids(&netpolicy_raw);
-    let ps_lower = ps_raw.to_ascii_lowercase();
+    let running_procs = parse_running_processes(&ps_raw);
+    let gcm_status = parse_gcm_service_dump(&gcm_raw);
+    let greezer = parse_greezer_dump(&greezer_raw);
 
     // Build target app list: NOTIFICATION_APPS + valid custom extra_pkgs
     let mut targets: Vec<(String, String, String)> = NOTIFICATION_APPS
@@ -483,29 +777,32 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
         .map(|(p, _, _)| p.clone())
         .collect();
 
-    // Batch query standby-bucket and RUN_ANY_IN_BACKGROUND for installed target apps only
+    // Batch query standby-bucket, RUN_ANY_IN_BACKGROUND, and MIUI Auto-Start (10008) for installed target apps only
     let mut bucket_map: HashMap<String, StandbyBucket> = HashMap::new();
     let mut ops_map: HashMap<String, bool> = HashMap::new();
+    let mut autostart_map: HashMap<String, Option<bool>> = HashMap::new();
     if !installed_pkgs.is_empty() {
         let pkg_list_str = installed_pkgs.join(" ");
         let batch2 = format!(
             "for p in {pkg_list_str}; do \
                b=$(am get-standby-bucket \"$p\" 2>/dev/null | tr '\\n' ' '); \
                o=$(cmd appops get \"$p\" RUN_ANY_IN_BACKGROUND 2>/dev/null | tr '\\n' ' '); \
-               echo \"APP:$p|$b|$o\"; \
+               a=$(cmd appops get \"$p\" 10008 2>/dev/null | tr '\\n' ' '); \
+               echo \"APP:$p|$b|$o|$a\"; \
              done"
         );
         if let Ok((_, out2)) = run_adb_shell(&adb, serial, &batch2, Duration::from_secs(30)) {
             for line in out2.lines() {
                 if let Some(rest) = line.trim().strip_prefix("APP:") {
-                    let parts: Vec<&str> = rest.splitn(3, '|').collect();
-                    if parts.len() == 3 {
+                    let parts: Vec<&str> = rest.splitn(4, '|').collect();
+                    if parts.len() >= 3 {
                         let pkg = parts[0].trim().to_string();
                         let b = parse_standby_bucket(parts[1]);
-                        let o_low = parts[2].to_ascii_lowercase();
-                        let bg_ok = o_low.contains("allow") || (!o_low.contains("ignore") && !o_low.contains("deny") && !o_low.is_empty());
+                        let bg_ok = parse_appop_allowed(parts[2]).unwrap_or(false);
+                        let auto_ok = parts.get(3).and_then(|s| parse_appop_allowed(s));
                         bucket_map.insert(pkg.clone(), b);
-                        ops_map.insert(pkg, bg_ok);
+                        ops_map.insert(pkg.clone(), bg_ok);
+                        autostart_map.insert(pkg, auto_ok);
                     }
                 }
             }
@@ -521,7 +818,11 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
         let in_doze = doze_set.contains(&pkg);
         let bucket = bucket_map.get(&pkg).cloned().unwrap_or_default();
         let appops_bg_ok = ops_map.get(&pkg).copied().unwrap_or(false);
-        let process_running = installed && ps_lower.contains(&pkg.to_ascii_lowercase());
+        let miui_autostart_ok = autostart_map.get(&pkg).copied().flatten();
+        let gz_app = greezer.apps.get(&pkg);
+        let greezer_exempt = gz_app.is_some_and(|g| g.exempt);
+        let greezer_frozen_secs = gz_app.map_or(0, |g| g.frozen_secs);
+        let process_running = installed && is_package_process_running(&running_procs, &pkg);
         apps.push(AppNotiHealth {
             package: pkg,
             name,
@@ -531,6 +832,9 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
             in_doze,
             in_netpolicy,
             appops_bg_ok,
+            miui_autostart_ok,
+            greezer_exempt,
+            greezer_frozen_secs,
             process_running,
             bucket,
             uid,
@@ -538,10 +842,23 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
     }
 
     let gms_uid = uid_map.get("com.google.android.gms");
+    let gms_running = gcm_status.service_running
+        || running_procs.contains("com.google.android.gms.persistent")
+        || is_package_process_running(&running_procs, "com.google.android.gms");
+    let gms_greezer_exempt = greezer
+        .apps
+        .get("com.google.android.gms")
+        .is_some_and(|g| g.exempt);
     let mut fcm = FcmHealthReport {
         gms_installed: gms_uid.is_some(),
         gsf_installed: uid_map.contains_key("com.google.android.gsf"),
-        gms_persistent_running: ps_lower.contains("com.google.android.gms.persistent"),
+        gms_persistent_running: gms_running,
+        fcm_connection: gcm_status.connection,
+        fcm_endpoint: gcm_status.endpoint,
+        fcm_heartbeat: gcm_status.heartbeat,
+        fcm_last_ping: gcm_status.last_ping,
+        greezer_enabled: greezer.enabled,
+        gms_greezer_exempt,
         gms_in_millet: millet_set.contains("com.google.android.gms"),
         gms_in_doze: doze_set.contains("com.google.android.gms"),
         gms_in_netpolicy: gms_uid.is_some_and(|u| net_uids.contains(u)),
@@ -552,7 +869,7 @@ ps -A -o NAME 2>/dev/null || ps -A 2>/dev/null
         device_idle_state: device_idle,
         cached_apps_freezer: cached_freezer,
         data_saver_enabled: datasaver_raw.to_ascii_lowercase().contains("enabled"),
-        powerkeeper_running: ps_lower.contains("com.miui.powerkeeper"),
+        powerkeeper_running: is_package_process_running(&running_procs, "com.miui.powerkeeper"),
         bottlenecks: Vec::new(),
     };
     fcm.bottlenecks = evaluate_fcm_bottlenecks(&fcm);
@@ -597,13 +914,89 @@ pub fn apply_deep_notification_fix(
     }
 
     let adb = resolve_adb_verified(adb_bin);
-    let (_, pkgs_raw) = run_adb_shell(
-        &adb,
-        serial,
-        "pm list packages -U --user 0 2>/dev/null || pm list packages -U 2>/dev/null",
-        Duration::from_secs(15),
-    )?;
+
+    // Single pre-flight shell call to gather packages, SDK, MILLET, freezer, sleep settings,
+    // pre-existing Doze user whitelist, and pre-existing NetPolicy UIDs.
+    let preflight = r#"
+echo "===SDK==="
+getprop ro.build.version.sdk 2>/dev/null
+echo "===PKGS==="
+pm list packages -U --user 0 2>/dev/null || pm list packages -U 2>/dev/null
+echo "===MILLET==="
+settings get system MILLET_NO_RESTRICT_APP 2>/dev/null
+echo "===FREEZER==="
+settings get global cached_apps_freezer 2>/dev/null
+echo "===SUPERSAVE==="
+settings get system power_supersave_mode_open 2>/dev/null
+echo "===SLEEPMODE==="
+settings get system miui_power_sleep_mode 2>/dev/null
+echo "===DOZE==="
+dumpsys deviceidle whitelist 2>/dev/null
+echo "===NETPOLICY==="
+cmd netpolicy list restrict-background-whitelist 2>/dev/null
+"#;
+    let (_, pre_out) = run_adb_shell(&adb, serial, preflight, Duration::from_secs(20))?;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum PreSec {
+        None,
+        Sdk,
+        Pkgs,
+        Millet,
+        Freezer,
+        SuperSave,
+        SleepMode,
+        Doze,
+        Netpolicy,
+    }
+    let mut psec = PreSec::None;
+    let mut sdk_raw = String::new();
+    let mut pkgs_raw = String::new();
+    let mut current_millet = String::new();
+    let mut current_freezer = String::new();
+    let mut current_supersave = String::new();
+    let mut current_sleepmode = String::new();
+    let mut pre_doze_raw = String::new();
+    let mut pre_net_raw = String::new();
+
+    for line in pre_out.lines() {
+        let t = line.trim_end_matches('\r');
+        match t.trim() {
+            "===SDK===" => { psec = PreSec::Sdk; continue; }
+            "===PKGS===" => { psec = PreSec::Pkgs; continue; }
+            "===MILLET===" => { psec = PreSec::Millet; continue; }
+            "===FREEZER===" => { psec = PreSec::Freezer; continue; }
+            "===SUPERSAVE===" => { psec = PreSec::SuperSave; continue; }
+            "===SLEEPMODE===" => { psec = PreSec::SleepMode; continue; }
+            "===DOZE===" => { psec = PreSec::Doze; continue; }
+            "===NETPOLICY===" => { psec = PreSec::Netpolicy; continue; }
+            _ => {}
+        }
+        match psec {
+            PreSec::Sdk => sdk_raw.push_str(t.trim()),
+            PreSec::Pkgs => { pkgs_raw.push_str(t); pkgs_raw.push('\n'); }
+            PreSec::Millet => current_millet.push_str(t.trim()),
+            PreSec::Freezer => current_freezer.push_str(t.trim()),
+            PreSec::SuperSave => current_supersave.push_str(t.trim()),
+            PreSec::SleepMode => current_sleepmode.push_str(t.trim()),
+            PreSec::Doze => { pre_doze_raw.push_str(t); pre_doze_raw.push('\n'); }
+            PreSec::Netpolicy => { pre_net_raw.push_str(t); pre_net_raw.push('\n'); }
+            PreSec::None => {}
+        }
+    }
+
+    let clean_setting = |s: &str| {
+        let t = s.trim();
+        if t.eq_ignore_ascii_case("null") { String::new() } else { t.to_string() }
+    };
+    let current_millet = clean_setting(&current_millet);
+    let current_freezer = clean_setting(&current_freezer);
+    let current_supersave = clean_setting(&current_supersave);
+    let current_sleepmode = clean_setting(&current_sleepmode);
+    let sdk_int: u32 = sdk_raw.trim().parse().unwrap_or(33);
     let uid_map = parse_package_uid_map(&pkgs_raw);
+    let pre_doze_user = parse_deviceidle_user_whitelist(&pre_doze_raw);
+    let pre_net_uids = parse_netpolicy_uids(&pre_net_raw);
 
     if opts.auto_include_gms {
         for gms in ["com.google.android.gsf", "com.google.android.gms"] {
@@ -624,24 +1017,44 @@ pub fn apply_deep_notification_fix(
         return Err("Không có ứng dụng nào trong danh sách đã chọn đang được cài trên điện thoại.".into());
     }
 
-    // Save backup before first deep fix
-    let current_millet = get_setting(&adb, serial, "system", "MILLET_NO_RESTRICT_APP");
-    let current_freezer = get_setting(&adb, serial, "global", "cached_apps_freezer");
-    if load_noti_backup(serial).is_none() {
-        let touched_uids: Vec<String> = clean_pkgs
-            .iter()
-            .filter_map(|p| uid_map.get(p).cloned())
-            .collect();
-        let rec = NotiBackupRecord {
-            saved_at_epoch: unix_epoch_secs(),
-            millet_original: current_millet.clone(),
-            cached_freezer_original: current_freezer.clone(),
-            touched_packages: clean_pkgs.clone(),
-            whitelisted_uids: touched_uids,
-        };
-        save_noti_backup(serial, &rec);
-        on_log("[Backup] Đã sao lưu cấu hình thông báo gốc trước khi tối ưu 7 tầng.".into());
+    // Create or merge backup record (preserves original baseline, merges newly touched pkgs/UIDs,
+    // and only marks Doze/NetPolicy entries that were NOT already whitelisted before we ran).
+    let mut rec = match load_noti_backup(serial) {
+        Some(existing) => existing,
+        None => {
+            on_log("[Backup] Đã sao lưu cấu hình thông báo gốc trước khi tối ưu 7 tầng.".into());
+            NotiBackupRecord {
+                saved_at_epoch: unix_epoch_secs(),
+                millet_original: current_millet.clone(),
+                cached_freezer_original: current_freezer.clone(),
+                power_supersave_original: current_supersave.clone(),
+                miui_sleep_mode_original: current_sleepmode.clone(),
+                touched_packages: Vec::new(),
+                whitelisted_uids: Vec::new(),
+                added_doze_packages: Vec::new(),
+                added_netpolicy_uids: Vec::new(),
+            }
+        }
+    };
+    for pkg in &clean_pkgs {
+        if !rec.touched_packages.iter().any(|x| x == pkg) {
+            rec.touched_packages.push(pkg.clone());
+        }
+        if !pre_doze_user.contains(pkg) && !rec.added_doze_packages.iter().any(|x| x == pkg) {
+            rec.added_doze_packages.push(pkg.clone());
+        }
+        if let Some(uid) = uid_map.get(pkg) {
+            if !rec.whitelisted_uids.iter().any(|x| x == uid) {
+                rec.whitelisted_uids.push(uid.clone());
+            }
+            if !pre_net_uids.contains(uid) && !rec.added_netpolicy_uids.iter().any(|x| x == uid) {
+                rec.added_netpolicy_uids.push(uid.clone());
+            }
+        }
     }
+    save_noti_backup(serial, &rec);
+
+    let mut security_exception_detected = false;
 
     // Layer 1: MILLET_NO_RESTRICT_APP (prune uninstalled ghost entries while keeping installed ones)
     let mut merged: Vec<String> = parse_millet_list(&current_millet)
@@ -656,13 +1069,23 @@ pub fn apply_deep_notification_fix(
         }
     }
     let millet_csv = merged.join(",");
-    let (put_ok, _) = run_adb_shell(
+    let (put_ok, put_out) = run_adb_shell(
         &adb,
         serial,
-        &format!("settings put system MILLET_NO_RESTRICT_APP '{millet_csv}'"),
+        &format!(
+            "settings put system MILLET_NO_RESTRICT_APP '{millet_csv}' 2>&1; \
+             echo '===VERIFY==='; settings get system MILLET_NO_RESTRICT_APP 2>/dev/null"
+        ),
         Duration::from_secs(15),
     )?;
-    let verify_millet = parse_millet_list(&get_setting(&adb, serial, "system", "MILLET_NO_RESTRICT_APP"));
+    if put_out.contains("SecurityException") {
+        security_exception_detected = true;
+    }
+    let verify_raw = put_out
+        .split_once("===VERIFY===")
+        .map(|(_, r)| r.trim())
+        .unwrap_or("");
+    let verify_millet = parse_millet_list(verify_raw);
     let millet_ok = put_ok && clean_pkgs.iter().all(|p| verify_millet.contains(p));
     on_log(format!(
         "[Tầng 1 - MILLET] {} (+{added} mới, tổng {} gói).",
@@ -670,78 +1093,170 @@ pub fn apply_deep_notification_fix(
         merged.len()
     ));
 
-    // Layers 2..6 per package in one batched shell invocation per app
+    // Layers 2..6 batched in chunks of 6 apps per ADB shell invocation (5-6x faster than 1-by-1)
     let mut doze_ok = 0usize;
     let mut netpolicy_ok = 0usize;
     let mut bucket_ok = 0usize;
     let mut appops_ok = 0usize;
     let mut perm_ok = 0usize;
+    let mut perm_applicable = 0usize;
 
-    for pkg in &clean_pkgs {
-        let uid_cmd = match uid_map.get(pkg) {
-            Some(uid) => format!(
-                "cmd netpolicy add restrict-background-whitelist {uid} >/dev/null 2>&1 && echo NET=1 || echo NET=0"
-            ),
-            None => "echo NET=0".to_string(),
-        };
-        let script = format!(
-            "dumpsys deviceidle whitelist +{pkg} >/dev/null 2>&1 && echo DOZE=1 || echo DOZE=0; \
-             am set-standby-bucket {pkg} active >/dev/null 2>&1 && echo BUCKET=1 || echo BUCKET=0; \
-             {uid_cmd}; \
-             cmd appops set {pkg} RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1 && echo OPS=1 || echo OPS=0; \
-             cmd appops set {pkg} WAKE_LOCK allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} START_FOREGROUND allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} POST_NOTIFICATION allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} 10008 allow >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} 10021 allow >/dev/null 2>&1 || true; \
-             pm grant {pkg} android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 && echo PERM=1 || echo PERM=0"
-        );
-        let out = run_adb_shell(&adb, serial, &script, Duration::from_secs(15))
+    for chunk in clean_pkgs.chunks(6) {
+        let mut script = String::new();
+        for pkg in chunk {
+            let uid_cmd = match uid_map.get(pkg) {
+                Some(uid) => format!(
+                    "ne=$(cmd netpolicy add restrict-background-whitelist {uid} 2>&1); \
+                     if [ $? -eq 0 ]; then N=1; else N=0; case \"$ne\" in *SecurityException*) SEC=1;; esac; fi"
+                ),
+                None => "N=0".to_string(),
+            };
+            let is_gms_core = pkg == "com.google.android.gms" || pkg == "com.google.android.gsf";
+            let perm_cmd = if sdk_int >= 33 && !is_gms_core {
+                format!(
+                    "pe=$(pm grant {pkg} android.permission.POST_NOTIFICATIONS 2>&1); \
+                     if [ $? -eq 0 ]; then P=1; \
+                     else case \"$pe\" in *\"not requested\"*|*\"not a changeable\"*|*\"Unknown permission\"*) P=NA;; *SecurityException*) P=0; SEC=1;; *) P=0;; esac; fi"
+                )
+            } else {
+                "P=NA".to_string()
+            };
+
+            script.push_str(&format!(
+                "SEC=0; \
+                 de=$(dumpsys deviceidle whitelist +{pkg} 2>&1); \
+                 if [ $? -eq 0 ]; then D=1; else D=0; case \"$de\" in *SecurityException*) SEC=1;; esac; fi; \
+                 am set-standby-bucket {pkg} active >/dev/null 2>&1 && B=1 || B=0; \
+                 {uid_cmd}; \
+                 cmd appops set {pkg} RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true; \
+                 oe=$(cmd appops set {pkg} RUN_ANY_IN_BACKGROUND allow 2>&1); \
+                 if [ $? -eq 0 ]; then O=1; else O=0; case \"$oe\" in *SecurityException*) SEC=1;; esac; fi; \
+                 cmd appops set {pkg} WAKE_LOCK allow >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} START_FOREGROUND allow >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} POST_NOTIFICATION allow >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} 10008 allow >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} 10021 allow >/dev/null 2>&1 || true; \
+                 {perm_cmd}; \
+                 echo \"RES:{pkg}|D=$D|B=$B|N=$N|O=$O|P=$P|SEC=$SEC\";\n"
+            ));
+        }
+
+        let out = run_adb_shell(&adb, serial, &script, Duration::from_secs(30))
             .ok()
             .map(|(_, o)| o)
             .unwrap_or_default();
 
-        let d = out.contains("DOZE=1");
-        let b = out.contains("BUCKET=1");
-        let n = out.contains("NET=1");
-        let o = out.contains("OPS=1");
-        let p = out.contains("PERM=1");
-        if d { doze_ok += 1; }
-        if b { bucket_ok += 1; }
-        if n { netpolicy_ok += 1; }
-        if o { appops_ok += 1; }
-        if p { perm_ok += 1; }
+        for line in out.lines() {
+            let Some(rest) = line.trim().strip_prefix("RES:") else {
+                continue;
+            };
+            let mut parts = rest.split('|');
+            let Some(pkg) = parts.next() else {
+                continue;
+            };
+            let mut d = false;
+            let mut b = false;
+            let mut n = false;
+            let mut o = false;
+            let mut p_state = "NA";
+            let mut sec = false;
+            for kv in parts {
+                match kv {
+                    "D=1" => d = true,
+                    "B=1" => b = true,
+                    "N=1" => n = true,
+                    "O=1" => o = true,
+                    "P=1" => p_state = "1",
+                    "P=0" => p_state = "0",
+                    "SEC=1" => sec = true,
+                    _ => {}
+                }
+            }
+            if d { doze_ok += 1; }
+            if b { bucket_ok += 1; }
+            if n { netpolicy_ok += 1; }
+            if o { appops_ok += 1; }
+            if p_state == "1" {
+                perm_applicable += 1;
+                perm_ok += 1;
+            } else if p_state == "0" {
+                perm_applicable += 1;
+            }
+            if sec {
+                security_exception_detected = true;
+            }
+            on_log(format!(
+                "  - {pkg}: Doze={} | Bucket={} | Net={} | AppOps={}{}",
+                if d { "OK" } else { "-" },
+                if b { "ACTIVE" } else { "-" },
+                if n { "OK" } else { "-" },
+                if o { "OK" } else { "-" },
+                if sec { " [SecurityException]" } else { "" }
+            ));
+        }
+    }
 
+    let mut powerkeeper_tamed = None;
+    if opts.tame_powerkeeper_sleep {
+        let out = run_adb_shell(
+            &adb,
+            serial,
+            "settings put system power_supersave_mode_open 0 2>&1; \
+             settings put system miui_power_sleep_mode 0 2>&1; \
+             echo \"V1=$(settings get system power_supersave_mode_open 2>/dev/null)\"; \
+             echo \"V2=$(settings get system miui_power_sleep_mode 2>/dev/null)\"",
+            Duration::from_secs(10),
+        )
+        .ok()
+        .map(|(_, o)| o)
+        .unwrap_or_default();
+        if out.contains("SecurityException") {
+            security_exception_detected = true;
+        }
+        let ok = out.contains("V1=0") && out.contains("V2=0");
+        powerkeeper_tamed = Some(ok);
         on_log(format!(
-            "  - {pkg}: Doze={} | Bucket={} | Net={} | AppOps={}",
-            if d { "OK" } else { "-" },
-            if b { "ACTIVE" } else { "-" },
-            if n { "OK" } else { "-" },
-            if o { "OK" } else { "-" }
+            "[Tầng 5 - PowerKeeper] {}.",
+            if ok {
+                "Đã tắt chế độ ngủ siêu tiết kiệm pin làm trễ push ban đêm"
+            } else {
+                "Cảnh báo: ROM không xác nhận ghi power_supersave_mode_open/miui_power_sleep_mode"
+            }
         ));
     }
 
-    if opts.tame_powerkeeper_sleep {
-        let _ = run_adb_shell(
+    let mut freezer_disabled = None;
+    if opts.disable_cached_freezer {
+        let out = run_adb_shell(
             &adb,
             serial,
-            "settings put system power_supersave_mode_open 0 >/dev/null 2>&1 || true; \
-             settings put system miui_power_sleep_mode 0 >/dev/null 2>&1 || true",
+            "settings put global cached_apps_freezer disabled 2>&1; \
+             echo \"VF=$(settings get global cached_apps_freezer 2>/dev/null)\"",
             Duration::from_secs(10),
-        );
-        on_log("[Tầng 5 - PowerKeeper] Đã tắt chế độ ngủ siêu tiết kiệm pin làm trễ push ban đêm.".into());
+        )
+        .ok()
+        .map(|(_, o)| o)
+        .unwrap_or_default();
+        if out.contains("SecurityException") {
+            security_exception_detected = true;
+        }
+        let ok = out.contains("VF=disabled");
+        freezer_disabled = Some(ok);
+        on_log(format!(
+            "[Tầng 6 - Freezer] {}.",
+            if ok {
+                "Đã đặt cached_apps_freezer = disabled (tránh đóng băng tiến trình chờ)"
+            } else {
+                "Cảnh báo: ROM không xác nhận ghi cached_apps_freezer"
+            }
+        ));
     }
 
-    if opts.disable_cached_freezer {
-        let _ = run_adb_shell(
-            &adb,
-            serial,
-            "settings put global cached_apps_freezer disabled",
-            Duration::from_secs(10),
+    if security_exception_detected {
+        on_log(
+            "[Cảnh báo quyền ADB] Phát hiện SecurityException — hãy bật 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển trên HyperOS rồi chạy lại.".into(),
         );
-        on_log("[Tầng 6 - Freezer] Đã đặt cached_apps_freezer = disabled (tránh đóng băng tiến trình chờ).".into());
     }
 
     let mut fcm_ping_sent = false;
@@ -759,6 +1274,10 @@ pub fn apply_deep_notification_fix(
         bucket_ok,
         appops_ok,
         perm_ok,
+        perm_applicable,
+        security_exception_detected,
+        powerkeeper_tamed,
+        freezer_disabled,
         fcm_ping_sent,
         total_pkgs: clean_pkgs.len(),
         dry_run_cmds: Vec::new(),
@@ -797,50 +1316,97 @@ pub fn rollback_notification_fix(
         "Chưa có bản sao lưu Fix Thông báo sâu cho thiết bị này.".to_string()
     })?;
 
-    let millet_cmd = if rec.millet_original.trim().is_empty() {
-        "settings delete system MILLET_NO_RESTRICT_APP".to_string()
+    // Batch restore system/global settings in a single ADB call
+    let mut sys_script = String::new();
+    if rec.millet_original.trim().is_empty() {
+        sys_script.push_str("settings delete system MILLET_NO_RESTRICT_APP >/dev/null 2>&1 || true;\n");
     } else {
-        format!(
-            "settings put system MILLET_NO_RESTRICT_APP '{}'",
+        sys_script.push_str(&format!(
+            "settings put system MILLET_NO_RESTRICT_APP '{}' >/dev/null 2>&1 || true;\n",
             rec.millet_original
-        )
-    };
-    let _ = run_adb_shell(&adb, serial, &millet_cmd, Duration::from_secs(15))?;
-
-    let freezer_cmd = if rec.cached_freezer_original.trim().is_empty() {
-        "settings delete global cached_apps_freezer".to_string()
+        ));
+    }
+    if rec.cached_freezer_original.trim().is_empty() {
+        sys_script.push_str("settings delete global cached_apps_freezer >/dev/null 2>&1 || true;\n");
     } else {
-        format!(
-            "settings put global cached_apps_freezer '{}'",
+        sys_script.push_str(&format!(
+            "settings put global cached_apps_freezer '{}' >/dev/null 2>&1 || true;\n",
             rec.cached_freezer_original
-        )
-    };
-    let _ = run_adb_shell(&adb, serial, &freezer_cmd, Duration::from_secs(10));
+        ));
+    }
+    if !rec.power_supersave_original.trim().is_empty() {
+        sys_script.push_str(&format!(
+            "settings put system power_supersave_mode_open '{}' >/dev/null 2>&1 || true;\n",
+            rec.power_supersave_original
+        ));
+    }
+    if !rec.miui_sleep_mode_original.trim().is_empty() {
+        sys_script.push_str(&format!(
+            "settings put system miui_power_sleep_mode '{}' >/dev/null 2>&1 || true;\n",
+            rec.miui_sleep_mode_original
+        ));
+    }
+    let _ = run_adb_shell(&adb, serial, &sys_script, Duration::from_secs(15))?;
 
-    for pkg in &rec.touched_packages {
-        let reset_cmd = format!(
-            "dumpsys deviceidle whitelist -{pkg} >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} WAKE_LOCK default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} START_FOREGROUND default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} SCHEDULE_EXACT_ALARM default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} 10008 default >/dev/null 2>&1 || true; \
-             cmd appops set {pkg} 10021 default >/dev/null 2>&1 || true"
-        );
-        let _ = run_adb_shell(&adb, serial, &reset_cmd, Duration::from_secs(12));
+    // Determine which Doze / NetPolicy entries are safe to remove (never strip GMS/GSF pre-existing entries)
+    let doze_to_remove: HashSet<&str> = if !rec.added_doze_packages.is_empty() {
+        rec.added_doze_packages.iter().map(String::as_str).collect()
+    } else {
+        rec.touched_packages
+            .iter()
+            .map(String::as_str)
+            .filter(|p| *p != "com.google.android.gms" && *p != "com.google.android.gsf")
+            .collect()
+    };
+
+    // Batch reset packages in chunks of 8
+    for chunk in rec.touched_packages.chunks(8) {
+        let mut script = String::new();
+        for pkg in chunk {
+            if !is_valid_package(pkg) {
+                continue;
+            }
+            if doze_to_remove.contains(pkg.as_str()) {
+                script.push_str(&format!(
+                    "dumpsys deviceidle whitelist -{pkg} >/dev/null 2>&1 || true;\n"
+                ));
+            }
+            script.push_str(&format!(
+                "cmd appops set {pkg} RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} WAKE_LOCK default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} START_FOREGROUND default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} SCHEDULE_EXACT_ALARM default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} 10008 default >/dev/null 2>&1 || true; \
+                 cmd appops set {pkg} 10021 default >/dev/null 2>&1 || true;\n"
+            ));
+        }
+        if !script.is_empty() {
+            let _ = run_adb_shell(&adb, serial, &script, Duration::from_secs(20));
+        }
     }
-    for uid in &rec.whitelisted_uids {
-        let _ = run_adb_shell(
-            &adb,
-            serial,
-            &format!("cmd netpolicy remove restrict-background-whitelist {uid} >/dev/null 2>&1 || true"),
-            Duration::from_secs(10),
-        );
+
+    // Only remove NetPolicy UIDs that we newly added (prevents stripping pre-existing GMS NetPolicy)
+    if !rec.added_netpolicy_uids.is_empty() {
+        let mut net_script = String::new();
+        for uid in &rec.added_netpolicy_uids {
+            if !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()) {
+                net_script.push_str(&format!(
+                    "cmd netpolicy remove restrict-background-whitelist {uid} >/dev/null 2>&1 || true;\n"
+                ));
+            }
+        }
+        if !net_script.is_empty() {
+            let _ = run_adb_shell(&adb, serial, &net_script, Duration::from_secs(15));
+        }
     }
+
+    remove_noti_backup(serial);
 
     let msg = format!(
-        "Đã khôi phục cấu hình thông báo gốc (MILLET, Doze, NetPolicy, AppOps cho {} gói).",
+        "Đã khôi phục cấu hình thông báo gốc (MILLET, Doze {}, NetPolicy {}, AppOps cho {} gói).",
+        doze_to_remove.len(),
+        rec.added_netpolicy_uids.len(),
         rec.touched_packages.len()
     );
     on_log(msg.clone());
@@ -860,12 +1426,14 @@ pub fn open_hyperos_noti_screen(
             "am start --user 0 -a miui.intent.action.OP_AUTO_START".into(),
         ],
         HyperOsNotiScreen::BatteryNoRestrict => vec![
-            "am start --user 0 -n com.miui.powerkeeper/.ui.HiddenAppsContainerManagementActivity".into(),
+            // HyperOS 4.0+ removed HiddenAppsContainerManagementActivity; IGNORE_BATTERY_OPTIMIZATION_SETTINGS works across HyperOS 1..4
             "am start --user 0 -a android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS".into(),
+            "am start --user 0 -n com.miui.powerkeeper/.ui.HiddenAppsContainerManagementActivity".into(),
         ],
         HyperOsNotiScreen::GoogleBasicServices => vec![
-            "am start --user 0 -a com.android.settings.GOOGLE_ACCOUNT_SETTINGS".into(),
+            // HyperOS 4.0+ uses SYNC_SETTINGS (ManageAccountsSettingsActivity); GOOGLE_ACCOUNT_SETTINGS is missing
             "am start --user 0 -a android.settings.SYNC_SETTINGS".into(),
+            "am start --user 0 -a com.android.settings.GOOGLE_ACCOUNT_SETTINGS".into(),
         ],
         HyperOsNotiScreen::AppDetails(pkg) => {
             if !is_valid_package(pkg) {
@@ -1001,5 +1569,125 @@ Restrict background whitelisted UIDs: 10125 10234 1000
         assert!(joined.contains("10008 allow"));
         assert!(joined.contains("cached_apps_freezer disabled"));
         assert!(joined.contains("GTALK_HEARTBEAT"));
+    }
+
+    #[test]
+    fn parses_live_gcm_service_connection_hyperos4() {
+        let sample = "\
+SERVICE com.google.android.gms/.gcm.GcmService 14ad393 pid=32232 user=0
+  Client:
+    DeviceID: 3887587429161244463
+    connected=mtalk.google.com/172.217.194.188,port=5228
+    Heartbeat: alarm(06:36 initial: 540s)
+    Last ping: 47
+";
+        let st = parse_gcm_service_dump(sample);
+        assert!(st.service_running);
+        assert_eq!(st.connection, FcmConnectionState::Connected);
+        assert_eq!(st.endpoint, "mtalk.google.com/172.217.194.188:5228");
+        assert_eq!(st.heartbeat, "alarm(06:36 initial: 540s)");
+        assert_eq!(st.last_ping, "47");
+
+        let disc = "\
+SERVICE com.google.android.gms/.gcm.GcmService 14ad393 pid=32232 user=0
+  Client:
+    Not connected
+";
+        let st2 = parse_gcm_service_dump(disc);
+        assert!(st2.service_running);
+        assert_eq!(st2.connection, FcmConnectionState::Disconnected);
+    }
+
+    #[test]
+    fn parses_exact_processes_and_appops_without_false_positives() {
+        let ps = "\
+NAME
+init
+[kthreadd]
+com.zing.zalo.overlay
+com.facebook.katana:sandboxed_process0
+com.google.android.gms
+";
+        let procs = parse_running_processes(ps);
+        assert!(!is_package_process_running(&procs, "com.zing.zalo"));
+        assert!(is_package_process_running(&procs, "com.facebook.katana"));
+        assert!(is_package_process_running(&procs, "com.google.android.gms"));
+
+        assert_eq!(parse_appop_allowed("RUN_ANY_IN_BACKGROUND: allow"), Some(true));
+        assert_eq!(parse_appop_allowed("MIUIOP(10008): allow; time=+2h ago"), Some(true));
+        assert_eq!(parse_appop_allowed("MIUIOP(10008): ignore; rejectTime=+1d ago"), Some(false));
+        assert_eq!(parse_appop_allowed("No operations."), None);
+        assert_eq!(parse_appop_allowed("Error: unknown package"), None);
+    }
+
+    #[test]
+    fn parses_only_user_doze_entries() {
+        let doze = "\
+system-excidle,com.google.android.gms,10275
+system,com.google.android.gms,10275
+user,com.zing.zalo,10357
+";
+        let user_only = parse_deviceidle_user_whitelist(doze);
+        assert!(user_only.contains("com.zing.zalo"));
+        assert!(!user_only.contains("com.google.android.gms"));
+    }
+
+    #[test]
+    fn parses_greezer_dump_and_ignores_isolated_uids() {
+        let sample = "\
+  enable=true (persist.sys.powmillet.enable)
+  [com.google.android.gms] uid=10275
+    frozen=187781s  bg=300384s  live=300394s  rate=0,63
+    latestNoControl: duration=850s reason=NO_RESTRICT_APP
+  [org.telegram.messenger] uid=10377
+    frozen=0s  bg=4453s  live=4482s  rate=0,00
+    latestNoControl: duration=397s reason=NO_RESTRICT_APP
+  [org.telegram.messenger] uid=90100
+    frozen=0s  bg=0s  live=0s  rate=0,00
+";
+        let gz = parse_greezer_dump(sample);
+        assert!(gz.enabled);
+        let gms = gz.apps.get("com.google.android.gms").unwrap();
+        assert!(gms.exempt);
+        assert_eq!(gms.frozen_secs, 187781);
+        let tg = gz.apps.get("org.telegram.messenger").unwrap();
+        assert!(tg.exempt);
+        assert_eq!(tg.frozen_secs, 0);
+    }
+
+    #[test]
+    #[ignore = "Requires a live ADB-connected HyperOS device (set ADB_TEST_SERIAL & optional ADB_TEST_BIN)"]
+    fn live_diagnose_connected_device() {
+        let serial = std::env::var("ADB_TEST_SERIAL").expect("set ADB_TEST_SERIAL");
+        let adb_bin = std::env::var("ADB_TEST_BIN").ok();
+        let t0 = std::time::Instant::now();
+        let rep = diagnose_notifications(
+            adb_bin.as_deref(),
+            &serial,
+            &["com.android.chrome".to_string()],
+        )
+        .expect("diagnose_notifications failed");
+        let elapsed_ms = t0.elapsed().as_millis();
+        println!("diagnose_notifications elapsed: {elapsed_ms} ms");
+        println!("FCM: {:#?}", rep.fcm);
+        let installed: Vec<&AppNotiHealth> = rep.apps.iter().filter(|a| a.installed).collect();
+        println!("Installed target apps ({}):", installed.len());
+        for a in &installed {
+            println!(
+                "  {} | millet={} doze={} net={} ops={} auto={:?} run={} bucket={}",
+                a.package,
+                a.in_millet,
+                a.in_doze,
+                a.in_netpolicy,
+                a.appops_bg_ok,
+                a.miui_autostart_ok,
+                a.process_running,
+                a.bucket.label()
+            );
+        }
+        assert!(rep.fcm.gms_installed);
+        assert!(rep.fcm.gms_persistent_running);
+        assert_eq!(rep.fcm.fcm_connection, FcmConnectionState::Connected);
+        assert!(!rep.fcm.fcm_endpoint.is_empty());
     }
 }

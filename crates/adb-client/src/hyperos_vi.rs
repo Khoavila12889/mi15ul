@@ -1460,7 +1460,9 @@ pub fn detect_device_vi_profile(
         "echo HWC=$(getprop ro.boot.hwc); ",
         "echo LOCK=$(getprop ro.boot.flash.locked); ",
         "echo VBOOT=$(getprop ro.boot.verifiedbootstate); ",
-        "echo SU_BIN=$(which su 2>/dev/null); ",
+        // `which su` only proves that a binary exists. Require an actual root
+        // shell so the UI does not recommend a Magisk module on an unusable su.
+        "echo SU_ID=$(su -c id 2>/dev/null | head -n 1); ",
         "echo MAG_BIN=$(which magisk ksud apd 2>/dev/null | head -n 1); ",
         "echo MAG_VER=$(magisk -v 2>/dev/null || true)"
     );
@@ -1469,9 +1471,12 @@ pub fn detect_device_vi_profile(
         return Err("Không đọc được Device Profile qua ADB.".into());
     }
     let kv = parse_line_kv(&out);
-    let has_su = !kv.get("SU_BIN").map_or(true, String::is_empty);
-    let has_magisk = !kv.get("MAG_BIN").map_or(true, String::is_empty)
-        || !kv.get("MAG_VER").map_or(true, String::is_empty);
+    let has_su = kv
+        .get("SU_ID")
+        .is_some_and(|id| id.split_whitespace().any(|part| part == "uid=0(root)" || part == "uid=0"));
+    let has_magisk = has_su
+        && (!kv.get("MAG_BIN").map_or(true, String::is_empty)
+            || !kv.get("MAG_VER").map_or(true, String::is_empty));
     let bootloader_locked = match kv.get("LOCK").map(String::as_str) {
         Some("1") => Some(true),
         Some("0") => Some(false),
@@ -1555,10 +1560,24 @@ pub fn export_magisk_vi_module(
     fs::write(stage.join("module.prop"), module_prop.as_bytes())
         .map_err(|e| format!("Không ghi module.prop: {e}"))?;
 
+    // Xiaomi may rewrite locale while its system services finish booting. Keep
+    // this bounded and idempotent: retry during boot, then leave the device
+    // alone. Magisk's module mount preserves the theme overlays independently.
     let service_sh = "#!/system/bin/sh\n\
+        LOG=/data/adb/hyperos_vi_locale.log\n\
+        log_msg() { echo \"$(date '+%F %T' 2>/dev/null) $*\" >> \"$LOG\"; }\n\
         until [ \"$(getprop sys.boot_completed)\" = \"1\" ]; do sleep 2; done\n\
-        resetprop persist.sys.locale vi-VN\n\
-        settings put system system_locales vi-VN,en-US\n";
+        i=1\n\
+        while [ \"$i\" -le 12 ]; do\n\
+          resetprop persist.sys.locale vi-VN >/dev/null 2>&1 || true\n\
+          settings put system system_locales vi-VN,en-US >/dev/null 2>&1 || true\n\
+          cmd locale set-app-locales com.android.settings --locales vi-VN,en-US >/dev/null 2>&1 || true\n\
+          cur=$(settings get system system_locales 2>/dev/null)\n\
+          if echo \"$cur\" | grep -qi 'vi'; then log_msg \"locale retained after boot attempt $i: $cur\"; break; fi\n\
+          log_msg \"locale not applied at boot attempt $i (current: $cur)\"\n\
+          i=$((i + 1))\n\
+          sleep 10\n\
+        done\n";
     fs::write(stage.join("service.sh"), service_sh.as_bytes())
         .map_err(|e| format!("Không ghi service.sh: {e}"))?;
 
