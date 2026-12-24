@@ -3,6 +3,21 @@ package vn.dashboard.theme;
 import java.util.Set;
 
 final class Rules {
+    // Settings, SystemUI, Gallery. Only compare against reviewed packages.
+    static final String[] PACKS={"MTZVN","MTZVN 2027.4","MTZVN 2027.3"};
+    static final String[] SAMPLES={
+        "136d6153a7d43882dff243543663069c3b7dd7df:5dfd71100ee5e3d36743b7bd51d1222feb3d9cc6:9739120ef3f94aee91e95bf43a8ddab037e37e98",
+        "a86fd58b3a9c26e12ec5a68a9381e034ddd2ca1f:363b3bc2e977bb5986a24ad81301da8af1859af4:0664a31b5ca925844f22e03b0c49ffb7e803e032",
+        "773813192c59cc5e7f100cdebcfd8e9441bf8316:f1888e9ca55e76ad448e295d0312882854c67f50:f8186830384e05e3c883ea71ed871dc30df5dde2"
+    };
+    static int identify(String sample){
+        for(int i=0;i<SAMPLES.length;i++) if(SAMPLES[i].equals(sample)) return i;
+        return -1;
+    }
+    static int verify(int pack,String sample){
+        if(sample==null || !sample.matches("[a-f0-9]{40}(:[a-f0-9]{40}){2}")) return 3;
+        return identify(sample)==pack?0:2;
+    }
     static boolean fresh(long age){return age>=0 && age<=660000;}
     static String history(String previous,String entry){
         String[] lines=(entry+"\n"+previous).split("\n",31);

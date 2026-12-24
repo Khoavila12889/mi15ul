@@ -2,6 +2,13 @@ package vn.dashboard.theme;
 import java.util.Set;
 public class RulesTest {
     public static void main(String[] args) throws Exception {
+        for(int i=0;i<3;i++){
+            for(int j=0;j<3;j++) assert Rules.verify(i,Rules.SAMPLES[j])==(i==j?0:2);
+            assert Rules.verify(i,null)==3;
+            assert Rules.verify(i,"none")==3;
+            assert Rules.verify(i,Rules.SAMPLES[i].substring(0,40))==3;
+        }
+        assert Rules.verify(1,Rules.SAMPLES[1].substring(0,82)+Rules.SAMPLES[2].substring(82))==2;
         String history="";
         for(int i=0;i<45;i++) history=Rules.history(history,"event "+i);
         assert history.split("\n").length==30;

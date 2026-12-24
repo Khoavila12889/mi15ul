@@ -30,46 +30,48 @@ final class Probe {
     }
 
     // A denied lookup is unknown. Only a confirmed absent or empty file means missing.
-    static int read(String reference){
+    static String hash(String file){
         try{
-            if(!Os.access(dir,OsConstants.R_OK|OsConstants.X_OK)) return 3;
+            if(!Os.access(dir,OsConstants.R_OK|OsConstants.X_OK)) return null;
             long size;
             try { size=Os.stat(file).st_size; }
-            catch(ErrnoException e){return e.errno==OsConstants.ENOENT?1:3;}
-            if(size==0) return 1;
-            if(size>8388608) return 3;
+            catch(ErrnoException e){return e.errno==OsConstants.ENOENT?"":null;}
+            if(size==0) return "";
+            if(size>8388608) return null;
             MessageDigest digest=MessageDigest.getInstance("SHA-1");
             try(FileInputStream in=new FileInputStream(file)){
                 byte[] buf=new byte[8192];
                 int n,total=0;
                 while((n=in.read(buf))!=-1){
                     total+=n;
-                    if(total>size) return 3;
+                    if(total>size) return null;
                     digest.update(buf,0,n);
                 }
-                if(total!=size) return 3;
+                if(total!=size) return null;
             }
             StringBuilder hex=new StringBuilder();
             for(byte b:digest.digest()) hex.append(Integer.toHexString((b&255)+256).substring(1));
-            return Rules.compare(reference,hex.toString());
-        }catch(Exception denied){return 3;}
+            return hex.toString();
+        }catch(Exception denied){return null;}
     }
     static void run(Context context,Runnable done){
         Context c=context.getApplicationContext();
         SharedPreferences p=Main.prefs(c);
-        String reference=p.getString("baseline","");
+        int pack=Guard.selectedIndex(c);
         long before=p.getLong("time",0);
-        if(reference.isEmpty() || !Guard.known(p.getString("id",""))){
-            done.run();
-            return;
-        }
         worker.execute(()->{
-            int state=read(reference);
+            String settings=hash(file);
+            String sample=settings+":"+hash(dir+"/com.android.systemui")+":"+hash(dir+"/com.miui.gallery");
+            int state="".equals(settings)?1:Rules.verify(pack,sample);
             new Handler(Looper.getMainLooper()).post(()->{
                 try{
-                    if(p.getLong("time",0)!=before || !reference.equals(p.getString("baseline",""))) return;
-                    p.edit().putString("probe",state==3?"Cần theo dõi qua ADB. ROM không cho đọc hoặc tệp chưa ổn định.":"Đọc được trạng thái tệp trực tiếp.").apply();
-                    if(state!=3) Main.Report.record(c,state,p.getString("id",Guard.selectedId(c)),null,true);
+                    if(p.getLong("time",0)!=before || pack!=Guard.selectedIndex(c)) return;
+                    if(state==3){
+                        p.edit().putString("probe","Không đọc đủ tệp. Chạy Theo-doi.cmd qua ADB.").apply();
+                        return;
+                    }
+                    p.edit().putString("probe",Main.labels[state]).apply();
+                    Main.Report.record(c,state,sample,true);
                 }finally{done.run();}
             });
         });

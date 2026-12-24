@@ -126,15 +126,15 @@ final class Dashboard {
         LinearLayout tools=card();
         activity=link(tools,7,"Nhật ký bảo vệ",v->history());
         divider(tools);
-        link(tools,3,"Mở Chủ đề "+Guard.selectedName(app),v->app.openTheme());
+        link(tools,3,"Mở Chủ đề "+Rules.PACKS[Guard.selectedIndex(app)],v->app.openTheme());
         divider(tools);
         link(tools,4,"Kiểm tra bản dịch",v->settings(Settings.ACTION_SETTINGS));
         divider(tools);
         language=link(tools,5,"Ngôn ngữ hệ thống",v->settings(Settings.ACTION_LOCALE_SETTINGS));
         section("Chủ đề Việt hoá");
         LinearLayout packs=card();
-        String[] packNames={"MTZVN","MTZVN 2027"};
-        String[] packNotes={"Việt hoá sâu · Sáng & Tối","Đinh Mùi · Chuẩn Việt Nam 2027"};
+        String[] packNames=Rules.PACKS;
+        String[] packNotes={"Việt hoá sâu · Sáng & Tối","Bản trong APK","Bản đã nhập · Đồng bộ qua ADB"};
         int selPack=Guard.selectedIndex(app);
         for(int i=0;i<packNames.length;i++){
             if(i>0)divider(packs);
@@ -145,14 +145,19 @@ final class Dashboard {
             TextView mark=text(i==selPack?"● Đang chọn":"○ Chọn",13,i==selPack?blue:muted,true);
             r.addView(mark);
             final int idx=i;
-            tap(r,0,18,v->{prefs.edit().putInt("theme_pack",idx).apply();app.recreate();});
+            tap(r,0,18,v->{
+                if(idx==selPack)return;
+                prefs.edit().putInt("theme_pack",idx).remove("time").remove("state").remove("observed")
+                    .remove("misses").remove("pending_recovery").remove("pending_since").remove("verify_pending")
+                    .remove("manual_check_until").remove("attempt").remove("probe").remove("last").apply();
+                app.recreate();});
             r.setContentDescription(packNames[i]+". "+packNotes[i]);
         }
         divider(packs);
         link(packs,3,"Mở / Áp dụng chủ đề đã chọn",v->app.openTheme());
         divider(packs);
-        link(packs,4,"Xuất file MTZVN2027.mtz",v->exportTheme());
-        TextView packHint=text("Mở / Áp dụng và tự phục hồi mở đúng bản đang chọn. Nếu báo chưa nạp: Xuất file MTZVN2027.mtz, mở file trong Downloads bằng Chủ đề rồi Áp dụng, hoặc nạp bằng Dashboard PC.",13,muted,false);
+        link(packs,4,"Xuất MTZVN 2027.4",v->exportTheme());
+        TextView packHint=text("Chọn bản rồi nhấn Mở / Áp dụng. Sau khi nhập, chạy Theo-doi.cmd để đồng bộ ID. Kiểm tra đối chiếu Cài đặt, SystemUI và Thư viện.",13,muted,false);
         pad(packHint,5,0,5,0);add(body,packHint,8);
         section("Cập nhật ứng dụng");
         LinearLayout otaCard=card();
@@ -287,7 +292,7 @@ final class Dashboard {
         checking=true;check.setText("Đang kiểm tra…");check.setEnabled(false);
         Probe.run(app,()->{
             checking=false;check.setEnabled(true);check.setText("Kiểm tra lại");refresh();
-            Toast.makeText(app,prefs.getString("probe","Chạy Theo-doi.cmd trên PC để lấy mẫu MTZVN."),Toast.LENGTH_LONG).show();
+            Toast.makeText(app,prefs.getString("probe","Chạy Theo-doi.cmd để đồng bộ dữ liệu."),Toast.LENGTH_LONG).show();
         });
     }
     void exportTheme(){
@@ -333,7 +338,9 @@ final class Dashboard {
                                     return;
                                 }catch(Exception ignored){}
                             }
-                            app.openTheme();
+                            Intent launch=app.getPackageManager().getLaunchIntentForPackage(Main.THEME);
+                            if(launch!=null) app.startActivity(launch);
+                            else Toast.makeText(app,"Mở tệp vừa xuất trong Downloads.",Toast.LENGTH_LONG).show();
                         })
                         .setNegativeButton("Đóng",null).show();
                 });
@@ -353,7 +360,7 @@ final class Dashboard {
     void help(){
         new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
             .setTitle("Dashboard Việt hóa "+Updater.currentName(app))
-            .setMessage("1. Áp MTZVN bản thường và đặt tiếng Việt làm ngôn ngữ chính. Chủ đề có thể đổi hình nền và biểu tượng.\n\n2. Bật Tự áp lại MTZVN và cấp quyền Trợ năng cho “Giữ Cài đặt tiếng Việt”. Ứng dụng kiểm tra nhãn khi mở trang chính Cài đặt.\n\n3. Để phục hồi qua đêm, chạy Theo-doi.cmd trên PC rồi bật Phục hồi qua đêm. Sau hai lần báo thiếu tệp, ứng dụng có thể mở Chủ đề khi máy đang được sử dụng hoặc vừa mở khóa. Chạy lại công cụ sau khi khởi động máy.\n\n"+prefs.getString("probe","Chưa có mẫu đối chiếu."))
+            .setMessage("1. Chọn đúng phiên bản, áp dụng trong Chủ đề và đặt tiếng Việt làm ngôn ngữ chính. Chủ đề có thể đổi hình nền và biểu tượng.\n\n2. Bật Tự áp lại MTZVN và cấp quyền Trợ năng cho “Giữ Cài đặt tiếng Việt”. Ứng dụng kiểm tra nhãn khi mở trang chính Cài đặt.\n\n3. Để phục hồi qua đêm, chạy Theo-doi.cmd trên PC rồi bật Phục hồi qua đêm. Sau hai lần báo thiếu tệp, ứng dụng có thể mở Chủ đề khi máy đang được sử dụng hoặc vừa mở khóa. Chạy lại công cụ sau khi khởi động máy.\n\n"+prefs.getString("probe","Đối chiếu 3 tệp theo bản đã chọn."))
             .setPositiveButton("Đã hiểu",null).show();
     }
     void otaStatus(String s){ if(otaInfo!=null) otaInfo.setText(s); }
@@ -361,13 +368,19 @@ final class Dashboard {
         long time=prefs.getLong("time",0),age=System.currentTimeMillis()-time;
         int state=prefs.getInt("state",3);
         boolean stale=time==0 || age<0 || age>660000;
-        String[] names={"Đã có tệp Việt hóa","Thiếu tệp Việt hóa","Tệp đã thay đổi","Không đọc được tệp","Cần đổi ngôn ngữ"};
+        int observed=prefs.getInt("observed",-1);
+        String[] names={"Khớp 3 tệp · "+Rules.PACKS[Guard.selectedIndex(app)],"Thiếu tệp Việt hóa",
+            observed<0?"Tệp khác bản đã chọn":"Đang dùng "+Rules.PACKS[observed],"Chưa đủ dữ liệu","Cần đổi ngôn ngữ"};
         title.setText(time==0?"Chưa có dữ liệu":stale?"Cần kiểm tra lại":names[state]);
         shield.kind=stale?7:state==0?9:10;shield.invalidate();
         String stamp=new SimpleDateFormat("HH:mm · dd/MM",Locale.ROOT).format(new Date(time));
         detail.setText(time==0?"Chạy Theo-doi.cmd trên PC để bắt đầu.":
             stale&&prefs.getBoolean("pending_recovery",false)?"Đã xác nhận thiếu tệp · Chờ đo mới sau mở khóa · "+stamp:
             (stale?"Lần cuối · ":prefs.getBoolean("direct",false)?"Trực tiếp · ":"ADB · ")+stamp);
+        if(Guard.selectedIndex(app)>0){
+            String key="local_"+Guard.selectedIndex(app);
+            detail.append(prefs.contains(key)?" · Đã đồng bộ ID":" · Chưa đồng bộ ID");
+        }
         boolean enabled=auto.isChecked();
         night.setEnabled(enabled);
         View parent=(View)night.getParent();parent.setEnabled(enabled);parent.setAlpha(enabled?1f:.65f);

@@ -1,19 +1,19 @@
-# Dashboard Việt hóa 1.5
+# Dashboard Việt hóa 2.6
 
-Ứng dụng Android hỗ trợ duy trì bản dịch tiếng Việt của **Cài đặt HyperOS** bằng theme MTZVN. Ứng dụng theo dõi tệp tài nguyên và có thể mở Chủ đề để thử áp lại theme khi người dùng đã bật Trợ năng. APK không chứa bộ dịch hay theme MTZVN. Bạn cần có theme trên điện thoại trước khi thiết lập.
+Ứng dụng Android hỗ trợ duy trì bản dịch tiếng Việt của **Cài đặt HyperOS** bằng theme MTZVN. Ứng dụng theo dõi tệp tài nguyên và có thể mở Chủ đề để thử áp lại theme khi người dùng đã bật Trợ năng. APK có sẵn MTZVN 2027.4 để xuất. Bản 2027.3 cần nhập riêng.
 
 | Thông tin | Giá trị |
 |---|---|
 | Gói Android | `vn.dashboard.theme` |
-| Phiên bản | 1.5 · versionCode 6 |
+| Phiên bản | 2.6 · versionCode 17 |
 | Điểm vào | `vn.dashboard.theme.Main` |
 | Android | minSdk 28, targetSdk 36, biên dịch với android-36 |
 | Thiết bị đã kiểm tra cài đặt | Xiaomi 15 Ultra, HyperOS |
-| Tệp theo dõi | `/data/system/theme/com.android.settings` |
-| Mã theme mà Guard nhận diện | `68032def-097b-3a56-96bc-d462e077527b` |
+| Tệp theo dõi | Cài đặt, SystemUI và Thư viện trong `/data/system/theme/` |
+| Bản hỗ trợ | MTZVN, MTZVN 2027.4 và MTZVN 2027.3 |
 | Tệp cài đặt | `Dashboard-VietHoa.apk` |
 
-**Phạm vi kiểm chứng.** Trên Xiaomi 15 Ultra đã xác nhận cài bản 1.5, dịch vụ foreground chạy, báo thức được đăng ký và ADB nhận đúng tệp mẫu. Tại lần kiểm tra đó Trợ năng chưa kết nối. Chưa xác nhận tự áp thành công qua một đêm hoặc sau reboot. Việc tìm thấy tệp chưa chứng minh toàn bộ giao diện đã dịch. Nhật ký mất tệp cũng không xác định tiến trình đã làm mất tệp.
+**Kiểm chứng 2.6.** Đã chạy kiểm thử Java, shell và đo qua ADB trên Xiaomi 15 Ultra. Chưa kiểm thử phục hồi qua đêm. Xem [đối chiếu Pro Max bằng Craft Anything](PRO-MAX.md).
 
 ## Mục lục
 
@@ -32,18 +32,18 @@
 
 ### Cài nhanh từ gói Windows
 
-1. Đặt tiếng Việt làm ngôn ngữ chính. Mở khóa ứng dụng **Chủ đề** nếu trước đây đã đóng băng. Áp **MTZVN bản thường**, mở trang chính Cài đặt và kiểm tra các nhãn tiếng Việt.
+1. Đặt tiếng Việt làm ngôn ngữ chính. Mở khóa ứng dụng **Chủ đề** nếu trước đây đã đóng băng. Chọn đúng phiên bản trong Dashboard, áp dụng trong Chủ đề, mở trang chính Cài đặt và kiểm tra các nhãn tiếng Việt.
 2. Giải nén toàn bộ gói Windows. Kết nối điện thoại đã cho phép gỡ lỗi USB hoặc ADB Wi-Fi. Mở `Cai-dat.cmd` để cài cập nhật và khởi động tiến trình theo dõi. Xác nhận cài đặt trên điện thoại nếu HyperOS yêu cầu.
 3. Cho phép thông báo. Bật **Tự áp lại MTZVN** và mở **Quyền Trợ năng → Giữ Cài đặt tiếng Việt**. Chỉ bật khi đồng ý để Dashboard đọc nhãn và nhấn nút Áp dụng. Theme có thể đổi cả hình nền và biểu tượng.
 4. Muốn theo dõi nền, bật thêm **Phục hồi qua đêm**. Kiểm tra dòng trạng thái trong **Nhật ký bảo vệ**. Nhấn **Kiểm tra lại** để xem máy có cho phép đọc trực tiếp hay cần ADB.
 5. Có thể ngắt kết nối PC sau lần đo đầu. Sau reboot, chạy lại `Theo-doi.cmd` nếu APK không thể tự đọc tệp. Chạy lại sau khi đổi theme có chủ đích và xác nhận tệp mới đúng.
 
-**Quan trọng:** tiến trình shell lấy tệp đọc được đầu tiên làm mẫu. Nếu lấy mẫu khi theme sai, mã băm chỉ chứng minh tệp sau đó giống mẫu sai. Không khởi tạo mẫu từ một giao diện chưa kiểm tra.
+**Quan trọng** — Chọn phiên bản chỉ thay đổi mục tiêu. Với 2027.4, xuất từ APK và nhập vào Chủ đề. Với 2027.3, giữ file đã nhập. Chạy lại Theo-doi.cmd bản 2.6 sau khi nhập hoặc khởi động lại máy. Đợi đồng bộ ID, mở bản đã chọn, nhấn Áp dụng và kiểm tra lại. Nếu APK thiếu quyền đọc, chờ báo cáo ADB tiếp theo (tối đa khoảng 5 phút).
 
 | Mục đích | Thao tác |
 |---|---|
 | Chỉ kiểm tra tiếng Anh khi mở Cài đặt | Bật Tự áp lại và Trợ năng. Không cần theo dõi qua ADB cho riêng luồng này. |
-| Theo dõi qua đêm | Bật cả hai công tắc, cấp Trợ năng và chạy bộ theo dõi để lấy mẫu. |
+| Theo dõi qua đêm | Bật cả hai công tắc, cấp Trợ năng và chạy bộ theo dõi để đồng bộ ID. |
 | Tạm dừng dịch vụ foreground | Tắt Phục hồi qua đêm. Luồng nhận diện Cài đặt vẫn có thể hoạt động. |
 | Dừng tiến trình shell | Chạy `Dung.cmd`. Tiến trình thoát ở lần kiểm tra phiên tiếp theo. |
 | Dừng toàn bộ | Tắt hai công tắc, tắt quyền Trợ năng của Dashboard và chạy `Dung.cmd`. |
@@ -65,7 +65,7 @@
 
 Đây là mã nguồn APK và công cụ đồng hành. Không cần Gradle, Kotlin, Compose, Flutter, máy chủ, tài khoản hay thư viện giao diện bên ngoài. APK không tích hợp Shizuku, không yêu cầu root và không xin quyền Internet. ADB Wi-Fi do PC và Android quản lý.
 
-**Phạm vi bản nguồn ZIP.** Thư mục `theme-companion/` chứa toàn bộ mã APK, tài nguyên, script và kiểm thử. Gói nguồn không chứa khóa ký, thông tin điện thoại, APK Pro Max, Android SDK, tệp MTZ, chương trình Dashboard Windows hoặc toàn bộ dự án Rust. `LICENSE` ở gốc là tệp giấy phép của kho dự án. Các tệp ngoài gói cần cho từng thao tác được nêu ở mục 7.
+**Phạm vi bản nguồn ZIP.** Thư mục `theme-companion/` chứa toàn bộ mã APK, tài nguyên, script và kiểm thử. Gói nguồn không chứa khóa ký, thông tin điện thoại, APK Pro Max, Android SDK, chương trình Dashboard Windows hoặc toàn bộ dự án Rust. `LICENSE` ở gốc là tệp giấy phép của kho dự án. Các tệp ngoài gói cần cho từng thao tác được nêu ở mục 7.
 
 <a id="cau-truc"></a>
 ## 3. Cấu trúc thư mục
@@ -130,7 +130,7 @@ flowchart TD
 - **Retention** chỉ chạy khi bật cả hai công tắc. Dịch vụ tạo thông báo ID 51 trên kênh `retention`, kiểm tra lần đầu sau khoảng 5 giây, sau đó khoảng 5 phút một lần. Nếu dữ liệu mới dưới 270 giây, dịch vụ tận dụng kết quả đó. `START_STICKY` cho phép Android thử tạo lại dịch vụ. HyperOS vẫn có thể dừng hoặc trì hoãn.
 - **Main.Watch** nhận báo thức `ELAPSED_REALTIME_WAKEUP` qua `setAndAllowWhileIdle` và đặt lại lịch khoảng 30 phút. Đây là báo thức không chính xác. Nếu dịch vụ đã dừng, ứng dụng cảnh báo người dùng mở lại Dashboard.
 - **Main.Boot** xử lý `BOOT_COMPLETED` và `MY_PACKAGE_REPLACED`. Sau reboot, ứng dụng bỏ dữ liệu thời gian và bộ đếm cũ, giữ mẫu đã lưu, đặt lại lịch và thử khởi động dịch vụ nếu đã bật. Tiến trình shell ADB không tự khởi động lại.
-- **Probe** đo tệp ở luồng nền khi có mã theme đúng và mẫu đã lưu. Nếu một kết quả mới đã đến hoặc mẫu thay đổi trong lúc đọc, Probe bỏ kết quả cũ. Nếu ROM từ chối, Probe giữ kết quả ADB và ghi trạng thái chẩn đoán.
+- **Probe** đo tệp ở luồng nền theo bộ mẫu cố định của phiên bản đã chọn. Nếu một kết quả mới đã đến hoặc mẫu thay đổi trong lúc đọc, Probe bỏ kết quả cũ. Nếu ROM từ chối, Probe giữ kết quả ADB và ghi trạng thái chẩn đoán.
 - **Guard** kiểm tra sau mở khóa và theo sự kiện UI. Dịch vụ chỉ đọc các nút hiển thị trong hai gói được cấu hình. Bỏ qua ô nhập và mật khẩu. Khi mở Chủ đề, dịch vụ tìm nhãn MTZVN và một nút Áp dụng duy nhất. Nếu không xác định được, người dùng nhận hướng dẫn kiểm tra thủ công.
 
 <a id="quy-tac"></a>
@@ -138,13 +138,13 @@ flowchart TD
 
 ### Hai nguồn đo
 
-`watch.sh` tìm metadata có chuỗi MTZVN trong `/sdcard/Android/data/com.android.thememanager/files/MIUI/theme/.data/meta/theme/`. Script đo tệp Cài đặt, đối chiếu SHA-1 với mẫu trong phiên và gửi broadcast đích `vn.dashboard.theme/.Main$Report`. Các trường gồm `state` kiểu int, `theme` và `digest` kiểu chuỗi. APK lưu mẫu khi mã theme khớp, trạng thái bằng 0 và mã băm có 40 ký tự hex chữ thường.
+`watch.sh` quét metadata mỗi vòng và gửi ID theo hash gói nhập qua `local_1` (2027.4), `local_2` (2027.3). Báo cáo ADB gửi `sample` gồm ba mã SHA-1 phân cách bằng dấu hai chấm. APK quyết định kết quả theo Rules.SAMPLES. Mã trạng thái của shell chỉ mô tả riêng tệp Cài đặt trong phiên.
 
 `Probe.java` đọc trực tiếp nếu Android cho phép. Giới hạn đọc là 8 MiB. Lỗi quyền, tệp không ổn định hoặc vượt giới hạn khiến phép đo trực tiếp không khả dụng. SHA-1 ở đây chỉ để so sánh nội dung, không xác thực tác giả hoặc chữ ký theme.
 
 | Mã | Ý nghĩa | Hành vi |
 |---|---|---|
-| 0 | Có tệp, khớp mẫu hiện tại | Xóa bộ đếm thử lại và ghi nhận nếu tệp vừa trở lại. |
+| 0 | Khớp cả ba tệp của bản đã chọn | Xóa bộ đếm thử lại. |
 | 1 | Thiếu hoặc rỗng | Đợi xác nhận lần hai trước khi thử phục hồi. |
 | 2 | Nội dung thay đổi | Báo thay đổi. Không tự ghi đè tệp. |
 | 3 | Không đọc được hoặc chưa có mẫu phù hợp | Kiểm tra nguồn dữ liệu và ADB. Lỗi đo trực tiếp không thay thế báo cáo shell còn dùng được. |
@@ -163,7 +163,7 @@ Cả hai luồng dùng chung thời gian chờ 10 phút giữa các lần mở t
 
 | Thành phần | Dữ liệu hoặc quyền |
 |---|---|
-| `SharedPreferences: monitor` | `auto`, `overnight` lưu lựa chọn. `state`, `time`, `direct`, `id`, `baseline`, `probe` lưu phép đo. `misses`, `tries`, `attempt` điều phối thử lại. `warned`, `disconnected`, `last`, `events` phục vụ cảnh báo và nhật ký. |
+| `SharedPreferences: monitor` | `auto`, `overnight` lưu lựa chọn. `state`, `time`, `direct`, `observed`, `local_1`, `local_2`, `probe` lưu phép đo. `misses`, `tries`, `attempt` điều phối thử lại. `warned`, `disconnected`, `last`, `events` phục vụ cảnh báo và nhật ký. |
 | `POST_NOTIFICATIONS` | Hiển thị thông báo theo dõi và cảnh báo ID 7. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Cho phép khai báo dịch vụ có thông báo. Không tự cấp quyền đọc thư mục hệ thống. |
 | `RECEIVE_BOOT_COMPLETED` | Nhận sự kiện khởi động để khôi phục lịch. |

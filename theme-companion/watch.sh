@@ -2,12 +2,18 @@
 dir=/data/local/tmp/vn.dashboard.theme
 token=$(cat "$dir/session") || exit 1
 root=/sdcard/Android/data/com.android.thememanager/files/MIUI/theme/.data
-id=
-for meta in $(ls -t "$root"/meta/theme/*.mrm 2>/dev/null); do
-    grep -q MTZVN "$meta" || continue
-    id=$(basename "$meta" .mrm)
-    break
-done
+# Resolve each imported package by archive hash, never by newest title.
+scan_imports(){
+    local_1=none
+    local_2=none
+    for meta in "$root"/meta/theme/*.mrm; do
+        [ -r "$meta" ] || continue
+        id=$(basename "$meta" .mrm)
+        if grep -q 32d28914853ba45dd8c268ca70eb004acc180d7f "$meta"; then local_1=$id
+        elif grep -q e3c59f461feddfa4ed1ce86c35eb522aec1e7a00 "$meta"; then local_2=$id
+        fi
+    done
+}
 file=/data/system/theme/com.android.settings
 initial=
 previous=-1
@@ -17,6 +23,8 @@ case "$token" in
 esac
 while [ "$(cat "$dir/session")" = "$token" ]; do
     pm path vn.dashboard.theme | grep -q package: || exit 0
+    scan_imports
+    sample=none
     state=0
     digest=
     if [ ! -r /data/system/theme ] || [ ! -x /data/system/theme ]; then
@@ -24,6 +32,9 @@ while [ "$(cat "$dir/session")" = "$token" ]; do
     elif [ ! -s "$file" ]; then
         state=1
     elif digest=$(sha1sum "$file"); then
+        sys=$(sha1sum "${file%/*}/com.android.systemui" 2>/dev/null) || sys=none
+        gallery=$(sha1sum "${file%/*}/com.miui.gallery" 2>/dev/null) || gallery=none
+        sample="${digest%% *}:${sys%% *}:${gallery%% *}"
         [ -n "$initial" ] || initial=$digest
         [ "$initial" = "$digest" ] || state=2
     else
@@ -43,7 +54,7 @@ while [ "$(cat "$dir/session")" = "$token" ]; do
         now=$(date +%s)
         echo "$now $state ${digest%% *} $(settings get system system_locales)" >> "$dir/history-24h.txt"
     fi
-    am broadcast --user 0 -n 'vn.dashboard.theme/.Main$Report' --ei state "$state" --es theme "$id" --es digest "${digest%% *}" || {
+    am broadcast --user 0 -n 'vn.dashboard.theme/.Main$Report' --ei state "$state" --es local_1 "$local_1" --es local_2 "$local_2" --es sample "$sample" --es digest "${digest%% *}" || {
         sleep 30
         continue
     }

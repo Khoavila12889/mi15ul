@@ -10,7 +10,13 @@ public class Main extends Activity {
     static final String THEME = "com.android.thememanager";
     static final String CHANNEL = "theme";
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("monitor", MODE_PRIVATE);
+        SharedPreferences p=c.getSharedPreferences("monitor", MODE_PRIVATE);
+        if(!p.contains("sample_schema")){
+            p.edit().putInt("sample_schema",1).remove("time").remove("state").remove("baseline")
+                .remove("id").remove("probe").remove("misses").remove("pending_recovery")
+                .remove("pending_since").remove("verify_pending").remove("last").apply();
+        }
+        return p;
     }
     static void alert(Context c, String message) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -95,21 +101,28 @@ public class Main extends Activity {
         public void onReceive(Context c, Intent i) {
             int state = i.getIntExtra("state",-1);
             if (state < 0 || state >= labels.length) return;
-            String id = i.getStringExtra("theme");
-            String digest=i.getStringExtra("digest");
-            record(c,state,id,digest,false);
+            SharedPreferences.Editor edit=prefs(c).edit();
+            for(int pack=1;pack<=2;pack++){
+                String id=i.getStringExtra("local_"+pack);
+                if(id==null) continue;
+                if(id.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"))
+                    edit.putString("local_"+pack,id);
+                else edit.remove("local_"+pack);
+            }
+            edit.apply();
+            record(c,state,i.getStringExtra("sample"),false);
         }
-        static void record(Context c,int state,String id,String digest,boolean direct){
+        static void record(Context c,int state,String sample,boolean direct){
             SharedPreferences p=prefs(c);
+            if(state==0 || state==2 || state==4){
+                int verified=Rules.verify(Guard.selectedIndex(c),sample);
+                if(state!=4 || verified!=0) state=verified;
+            }
+            if(state==3 && p.getBoolean("direct",false) && Rules.fresh(System.currentTimeMillis()-p.getLong("time",0))) return;
             boolean changed=p.getInt("state",-1)!=state || !p.contains("time");
             SharedPreferences.Editor e = p.edit().putInt("state",state).putLong("time",System.currentTimeMillis());
             e.putBoolean("direct",direct);
-            if(!direct && state==0 && Guard.known(id) && digest!=null && digest.matches("[0-9a-f]{40}")){
-                if(!digest.equals(p.getString("baseline",""))) e.putString("probe","Đã lưu mẫu. Nhấn Kiểm tra lại trạng thái để thử đọc trực tiếp.");
-                e.putString("baseline",digest);
-            }
-            if(!Guard.known(id)) e.remove("baseline").remove("probe");
-            if (id!=null && id.matches("[a-fA-F0-9-]{36}")) e.putString("id",id);
+            e.putInt("observed",Rules.identify(sample)).remove("baseline").remove("id");
             long now=System.currentTimeMillis();
             int misses=Rules.misses(state,p.getInt("misses",0),now-p.getLong("time",0));
             e.putInt("misses",misses).remove("warned");
@@ -117,12 +130,12 @@ public class Main extends Activity {
             if(state!=1) e.remove("pending_recovery").remove("pending_since");
             if(p.getBoolean("verify_pending",false) && now-p.getLong("clicked_at",0)>=15000){
                 e.remove("verify_pending");
-                if(state==1){
+                if(state==1 || state==2){
                     e.putInt("verify_tries",p.getInt("verify_tries",0)+1).putLong("last_failure",now)
-                     .putString("last","Lỗi xác minh: đã nhấn Áp dụng nhưng tệp vẫn thiếu. Sẽ thử lại có giới hạn.");
+                     .putString("last","Lỗi xác minh: tài nguyên chưa khớp bản đã chọn. Sẽ thử lại có giới hạn.");
                 }
             }
-            if(id==null || !Guard.known(id)) e.remove("id");
+
             if(state==0){
                 if(p.getInt("misses",0)>0) e.putString("last","Tệp đã trở lại. Mở Cài đặt để kiểm tra bản dịch.");
                 e.remove("tries").remove("launch_tries").remove("click_tries").remove("verify_tries").remove("verify_pending").remove("last_failure");
@@ -141,9 +154,13 @@ public class Main extends Activity {
             }else if (changed) alert(c,labels[state]);
         }
     }
-    static final String[] labels = {"Có tệp Việt hóa Cài đặt","Thiếu tệp Việt hóa Cài đặt","Nội dung tệp Cài đặt đã đổi","ADB không đọc được thư mục theme","Tiếng Việt không còn là ngôn ngữ chính"};
+    static final String[] labels = {"Khớp 3 tệp của bản đã chọn","Thiếu tệp Việt hóa Cài đặt","Tài nguyên khác bản đã chọn","Chưa đủ dữ liệu đối chiếu","Tiếng Việt không còn là ngôn ngữ chính"};
     Dashboard dashboard;
     void openTheme() {
+        if(Guard.selectedId(this).isEmpty()){
+            Toast.makeText(this,"Chạy Theo-doi.cmd để tìm ID của MTZVN 2027.3 đã nhập.",Toast.LENGTH_LONG).show();
+            return;
+        }
         Guard.expectManual(this); // Guard canh: đúng bản đã chọn, bắt Can't load/chưa nạp
         String id=Guard.selectedId(this);
         if (!id.isEmpty()) for(String suffix:new String[]{".module.detail.view.ThemeDetailActivity",".activity.ThemeDetailActivity"}) {
@@ -170,16 +187,22 @@ public class Main extends Activity {
         String name=i.getStringExtra("theme_missing");
         if(name==null) return;
         i.removeExtra("theme_missing");
+        if(Guard.selectedIndex(this)==2){
+            new AlertDialog.Builder(this).setTitle("Chưa mở được MTZVN 2027.3")
+                .setMessage("Kiểm tra bản 2027.3 trong Chủ đề rồi chạy Theo-doi.cmd để cập nhật ID. APK chỉ xuất bản 2027.4.")
+                .setPositiveButton("Đóng",null).show();
+            return;
+        }
         new AlertDialog.Builder(this)
             .setTitle(name+" chưa nạp vào Chủ đề")
             .setMessage("Chủ đề chưa có "+name+" nên không mở/áp dụng được (Can't load resource).\n\n"
                 +"Cách nạp: bấm Xuất file MTZVN2027.mtz, file lưu vào Downloads, mở file đó bằng ứng dụng Chủ đề rồi Áp dụng. "
-                +"Hoặc nạp bằng Dashboard PC.\n\nNạp xong, Mở / Áp dụng và tự phục hồi sẽ mở đúng "+name+".")
+                +"Hoặc nạp bằng Dashboard PC.\n\nSau khi nhập, chạy Theo-doi.cmd để đồng bộ ID trước khi mở lại.")
             .setPositiveButton("Xuất file MTZVN2027.mtz",(d,x)->dashboard.exportTheme())
             .setNegativeButton("Đóng",null).show();
     }
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable tick=new Runnable(){public void run(){dashboard.refresh();handler.postDelayed(this,5000);}};
-    protected void onResume(){super.onResume();Retention.sync(this);tick.run();Updater.check(this,false,dashboard::otaStatus);}
+    protected void onResume(){super.onResume();Retention.sync(this);tick.run();Probe.run(this,dashboard::refresh);Updater.check(this,false,dashboard::otaStatus);}
     protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
 }

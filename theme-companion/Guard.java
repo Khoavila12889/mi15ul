@@ -15,11 +15,14 @@ public final class Guard extends AccessibilityService {
     // (crates/adb-client hyperos.rs prepare_mtz_stage). MTZOS4.mtz -> ID, MTZVN2027.mtz -> ID_2027.
     // Đổi file .mtz trong assets thì tính lại ID_2027, sai ID là "Can't load resource".
     static final String ID_2027="8c63b8d6-4f10-3e2e-a3de-b9f614391d9b";
-    static final String[] IDS={ID,ID_2027};
-    static final String[] NAMES={"MTZVN","MTZVN 2027"};
-    static boolean known(String id){for(String x:IDS)if(x.equalsIgnoreCase(id))return true;return false;}
-    static int selectedIndex(Context c){return Math.max(0,Math.min(1,Main.prefs(c).getInt("theme_pack",0)));}
-    static String selectedId(Context c){return IDS[selectedIndex(c)];}
+    static final String[] NAMES={"MTZVN","MTZVN 2027","MTZVN 2027"};
+    static int selectedIndex(Context c){return Math.max(0,Math.min(2,Main.prefs(c).getInt("theme_pack",0)));}
+    static String selectedId(Context c){
+        int pack=selectedIndex(c);
+        if(pack==0) return ID;
+        SharedPreferences p=Main.prefs(c);
+        return p.getString("local_"+pack,pack==1?ID_2027:"");
+    }
     static String selectedName(Context c){return NAMES[selectedIndex(c)];}
     // Mở tay từ Dashboard: Guard canh trang Chủ đề 20 giây để bắt "Can't load resource"/mở nhầm bản.
     static void expectManual(Context c){
@@ -33,8 +36,8 @@ public final class Guard extends AccessibilityService {
     }
     void themeMissing(String name){
         Main.prefs(this).edit().remove("manual_check_until").remove("manual_check_name").apply();
-        String msg=name+" chưa được nạp vào ứng dụng Chủ đề nên không mở/áp dụng được. "
-            +"Xuất file MTZVN2027.mtz rồi mở bằng Chủ đề để nhập, hoặc nạp bằng Dashboard PC.";
+        String msg="Chưa mở được "+Rules.PACKS[selectedIndex(this)]+". "
+            +"Kiểm tra bản đã nhập rồi chạy Theo-doi.cmd để đồng bộ ID.";
         note(msg); Main.alert(this,msg);
         try{ startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("theme_missing",name)); }catch(Exception ignored){}
@@ -44,6 +47,7 @@ public final class Guard extends AccessibilityService {
     final Runnable scan=this::inspect;
     final Runnable scanManual=this::inspectManual;
     long pendingUntil;
+    String openingId;
     boolean home;
     boolean fromMonitor;
     static Guard active;
@@ -79,7 +83,7 @@ public final class Guard extends AccessibilityService {
         if(p.getBoolean("overnight",false) && Rules.recover(p.getInt("state",-1),
            System.currentTimeMillis()-p.getLong("time",0),
            Rules.effectiveMisses(p.getInt("misses",0),p.getBoolean("pending_recovery",false)),
-           known(p.getString("id","")),attempts)) g.open(true);
+           !selectedId(g).isEmpty(),attempts)) g.open(true);
     }
     public void onInterrupt(){cancel();}
     public void onDestroy(){
@@ -124,6 +128,8 @@ public final class Guard extends AccessibilityService {
         long now=System.currentTimeMillis();
         long elapsed=now-p.getLong("attempt",0);
         if(elapsed>=0 && elapsed<600000) return;
+        openingId=selectedId(this);
+        if(openingId.isEmpty()){note("Chưa xác định ID. Chạy Theo-doi.cmd để đồng bộ.");return;}
         fromMonitor=missing;
         p.edit().putLong("attempt",now).apply(); // launch success/failure is counted below, not before
         home=false;
@@ -180,7 +186,7 @@ public final class Guard extends AccessibilityService {
         if(loadFailed(labels)){ themeMissing(name); return; }
         if(labels.contains(name.toLowerCase(Locale.ROOT))){
             p.edit().remove("manual_check_until").remove("manual_check_name").apply();
-            note("Đã mở đúng "+name+" trong Chủ đề.");
+            note("Đã mở "+name+". Cần kiểm tra tệp sau khi áp dụng.");
             return;
         }
         for(String other:NAMES) if(!other.equals(name) && labels.contains(other.toLowerCase(Locale.ROOT))){
@@ -191,10 +197,11 @@ public final class Guard extends AccessibilityService {
     void inspect(){
         if(!allowed()){cancel();return;}
         boolean applying=pendingUntil!=0;
+        if(applying && !selectedId(this).equals(openingId)){cancel();return;}
         if(applying && fromMonitor){
             SharedPreferences p=Main.prefs(this);
             if(!p.getBoolean("overnight",false) || p.getInt("state",-1)!=1 ||
-               !known(p.getString("id",""))){cancel();return;}
+               selectedId(this).isEmpty()){cancel();return;}
         }
         if(applying && SystemClock.elapsedRealtime()>pendingUntil) return;
         AccessibilityNodeInfo root=getRootInActiveWindow();

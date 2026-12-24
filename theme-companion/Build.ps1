@@ -1,4 +1,8 @@
 $ErrorActionPreference='Stop'
+$themeHash=(Get-FileHash -Algorithm SHA1 -LiteralPath "$PSScriptRoot/assets/MTZVN2027.mtz").Hash
+if ($themeHash -ne '32d28914853ba45dd8c268ca70eb004acc180d7f') {
+    throw 'Changed MTZ archive. Update Rules.SAMPLES, Guard.ID_2027 and watch.sh together.'
+}
 $bt=Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
 $lib=Join-Path $env:ANDROID_HOME 'platforms/android-36/android.jar'
 $out=Join-Path $PSScriptRoot '../target/theme-companion'
