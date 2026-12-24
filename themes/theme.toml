@@ -11,6 +11,9 @@ is_third_parties = false
 [themes.MTZOS4]
 title = "MTZVN"
 
+[themes.MTZVN2027]
+title = "MTZVN 2027"
+
 [themes.MTZOS4_kinhlong]
 title = "MTZVN Kính Lỏng"
 

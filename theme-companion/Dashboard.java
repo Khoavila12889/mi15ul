@@ -10,15 +10,20 @@ import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
 import java.text.SimpleDateFormat;
+import java.io.*;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.content.ContentValues;
 import java.util.*;
 
 final class Dashboard {
     private final Main app;
     private final SharedPreferences prefs;
     private final boolean dark;
+    private final int accent, accentDark;
     private final int bg, surface, ink, muted, blue, tint, hair;
     private final LinearLayout body;
-    private TextView title, detail, access, last, language, check, activity;
+    private TextView title, detail, access, last, language, check, activity, otaInfo;
     private Switch auto, night;
     private Mark shield;
     private boolean checking;
@@ -26,13 +31,19 @@ final class Dashboard {
     Dashboard(Main a){
         app=a;
         prefs=Main.prefs(a);
-        dark=(a.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        String mode=prefs.getString("theme_mode","system");
+        boolean sysDark=(a.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        dark="dark".equals(mode)||("system".equals(mode)&&sysDark);
+        int[] accents={0xff2456cb,0xff0a7a4b,0xff6d28d9,0xffea580c,0xffe11d48};
+        int[] accentsDark={0xff173e99,0xff065f46,0xff4c1d95,0xff9a3412,0xff881337};
+        int ai=Math.max(0,Math.min(4,prefs.getInt("theme_accent",0)));
+        accent=accents[ai]; accentDark=accentsDark[ai];
         bg=dark?0xff10131b:0xfff3f5fa;
         surface=dark?0xff1c2230:Color.WHITE;
         ink=dark?0xfff2f5ff:0xff17223b;
         muted=dark?0xffbac4da:0xff56637b;
-        blue=dark?0xffa9caff:0xff2456cb;
-        tint=dark?0xff293953:0xffedf3ff;
+        blue=dark?lighten(accent):accent;
+        tint=dark?0xff293953:mix(accent,Color.WHITE,.90f);
         hair=dark?0xff323b4d:0xffe9edf5;
         ScrollView scroll=new ScrollView(app);
         scroll.setBackgroundColor(bg);
@@ -70,7 +81,7 @@ final class Dashboard {
         LinearLayout hero=column();
         add(body,hero,14);
         GradientDrawable grad=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff173e99,0xff255bcc,0xff3145b3});
+            new int[]{accentDark,accent,accentDark});
         grad.setCornerRadius(dp(24));
         hero.setBackground(grad);
         pad(hero,18,19,18,16);
@@ -87,7 +98,7 @@ final class Dashboard {
         summary.addView(shield,dp(62),dp(62));
         detail=text("",14,0xffedf4ff,false);
         add(hero,detail,6);
-        check=text("Kiểm tra lại",16,0xff1e48b0,true);
+        check=text("Kiểm tra lại",16,accentDark,true);
         check.setGravity(Gravity.CENTER);
         check.setMinHeight(dp(48));
         tap(check,Color.WHITE,15,v->measure());
@@ -105,7 +116,7 @@ final class Dashboard {
             Main.schedule(app); Retention.sync(app); refresh();
         });
         night.setOnCheckedChangeListener((b,on)->{
-            prefs.edit().putBoolean("overnight",on).remove("tries").apply();
+            prefs.edit().putBoolean("overnight",on).remove("tries").remove("launch_tries").remove("click_tries").remove("verify_tries").remove("last_failure").apply();
             Main.schedule(app); Retention.sync(app); refresh();
         });
         last=text("",14,muted,false);
@@ -115,12 +126,83 @@ final class Dashboard {
         LinearLayout tools=card();
         activity=link(tools,7,"Nhật ký bảo vệ",v->history());
         divider(tools);
-        link(tools,3,"Mở Chủ đề MTZVN",v->app.openTheme());
+        link(tools,3,"Mở Chủ đề "+Guard.selectedName(app),v->app.openTheme());
         divider(tools);
         link(tools,4,"Kiểm tra bản dịch",v->settings(Settings.ACTION_SETTINGS));
         divider(tools);
         language=link(tools,5,"Ngôn ngữ hệ thống",v->settings(Settings.ACTION_LOCALE_SETTINGS));
+        section("Chủ đề Việt hoá");
+        LinearLayout packs=card();
+        String[] packNames={"MTZVN","MTZVN 2027"};
+        String[] packNotes={"Việt hoá sâu · Sáng & Tối","Đinh Mùi · Chuẩn Việt Nam 2027"};
+        int selPack=Guard.selectedIndex(app);
+        for(int i=0;i<packNames.length;i++){
+            if(i>0)divider(packs);
+            LinearLayout r=item(packs,3);
+            LinearLayout g=column();pad(g,12,0,6,0);weight(r,g);
+            TextView pn=text(packNames[i],16,ink,true);pn.setSingleLine(true);pn.setEllipsize(android.text.TextUtils.TruncateAt.END);add(g,pn,0);
+            TextView pd=text(packNotes[i],13,muted,false);pd.setSingleLine(true);pd.setEllipsize(android.text.TextUtils.TruncateAt.END);add(g,pd,1);
+            TextView mark=text(i==selPack?"● Đang chọn":"○ Chọn",13,i==selPack?blue:muted,true);
+            r.addView(mark);
+            final int idx=i;
+            tap(r,0,18,v->{prefs.edit().putInt("theme_pack",idx).apply();app.recreate();});
+            r.setContentDescription(packNames[i]+". "+packNotes[i]);
+        }
+        divider(packs);
+        link(packs,3,"Mở / Áp dụng chủ đề đã chọn",v->app.openTheme());
+        divider(packs);
+        link(packs,4,"Xuất file MTZVN2027.mtz",v->exportTheme());
+        TextView packHint=text("Mở / Áp dụng và tự phục hồi mở đúng bản đang chọn. Nếu báo chưa nạp: Xuất file MTZVN2027.mtz, mở file trong Downloads bằng Chủ đề rồi Áp dụng, hoặc nạp bằng Dashboard PC.",13,muted,false);
+        pad(packHint,5,0,5,0);add(body,packHint,8);
+        section("Cập nhật ứng dụng");
+        LinearLayout otaCard=card();
+        LinearLayout otaRow=item(otaCard,13);
+        LinearLayout og=column();pad(og,12,0,6,0);weight(otaRow,og);
+        add(og,text("Kiểm tra bản mới",16,ink,true),0);
+        otaInfo=text("Bản đang dùng "+Updater.currentName(app)+" · OTA qua GitHub",13,muted,false);
+        otaInfo.setSingleLine(true);otaInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);add(og,otaInfo,1);
+        otaRow.addView(new Mark(8,muted),dp(20),dp(28));
+        tap(otaRow,0,18,v->Updater.check(app,true,this::otaStatus));
+        section("Giao diện");
+        LinearLayout themeCard=card();
+        LinearLayout modeRow=item(themeCard,11);
+        LinearLayout mg=column();pad(mg,12,0,6,0);weight(modeRow,mg);
+        add(mg,text("Chế độ hiển thị",16,ink,true),0);
+        String[] modeNames={"Theo hệ thống","Sáng","Tối"};
+        String[] modeVals={"system","light","dark"};
+        int curMode="light".equals(mode)?1:"dark".equals(mode)?2:0;
+        TextView modeInfo=text(modeNames[curMode],13,muted,false);add(mg,modeInfo,1);
+        modeRow.addView(new Mark(8,muted),dp(20),dp(28));
+        tap(modeRow,0,18,v->{
+            new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+              .setTitle("Chế độ hiển thị").setSingleChoiceItems(modeNames,curMode,(d,i)->{
+                prefs.edit().putString("theme_mode",modeVals[i]).apply();d.dismiss();app.recreate();
+              }).show();
+        });
+        divider(themeCard);
+        LinearLayout accRow=item(themeCard,12);
+        LinearLayout ag=column();pad(ag,12,0,6,0);weight(accRow,ag);
+        add(ag,text("Màu nhấn",16,ink,true),0);
+        String[] accNames={"Xanh dương","Xanh ngọc","Tím","Cam","Hồng"};
+        TextView accInfo=text(accNames[ai],13,muted,false);add(ag,accInfo,1);
+        LinearLayout dots=row();
+        for(int i=0;i<accents.length;i++){
+            View dot=new View(app);dot.setBackground(shape(accents[i],99));
+            LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(26),dp(26));dl.leftMargin=dp(6);
+            dots.addView(dot,dl);
+            final int idx=i;
+            dot.setOnClickListener(v->{prefs.edit().putInt("theme_accent",idx).apply();app.recreate();});
+            dot.setContentDescription("Màu "+accNames[i]);
+        }
+        accRow.addView(dots);
         refresh();
+    }
+    static int lighten(int c){return mix(c,Color.WHITE,.45f);}
+    static int mix(int a,int b,float f){
+        int r=Math.round(Color.red(a)*(1-f)+Color.red(b)*f);
+        int g=Math.round(Color.green(a)*(1-f)+Color.green(b)*f);
+        int bl=Math.round(Color.blue(a)*(1-f)+Color.blue(b)*f);
+        return Color.rgb(r,g,bl);
     }
     int dp(int value){return Math.round(value*app.getResources().getDisplayMetrics().density);}
     void pad(View v,int l,int t,int r,int b){v.setPadding(dp(l),dp(t),dp(r),dp(b));}
@@ -184,7 +266,7 @@ final class Dashboard {
         TextView hint=text("",13,muted,false);add(group,hint,1);
         Switch s=new Switch(app);s.setTag(hint);s.setChecked(value);s.setMinHeight(dp(48));s.setMinWidth(dp(48));
         int[][] states={{android.R.attr.state_checked},{}};
-        s.setTrackTintList(new ColorStateList(states,new int[]{dark?0xff6598ff:0xff3769db,dark?0xff566277:0xffa2acc0}));
+        s.setTrackTintList(new ColorStateList(states,new int[]{lighten(accent),dark?0xff566277:0xffa2acc0}));
         s.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         r.addView(s);
         group.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -208,6 +290,58 @@ final class Dashboard {
             Toast.makeText(app,prefs.getString("probe","Chạy Theo-doi.cmd trên PC để lấy mẫu MTZVN."),Toast.LENGTH_LONG).show();
         });
     }
+    void exportTheme(){
+        new Thread(()->{
+            try{
+                Uri uri=null; String where="";
+                if(Build.VERSION.SDK_INT>=29){
+                    // Xóa bản cũ cùng tên để không sinh MTZVN2027 (1).mtz, (2).mtz…
+                    try{app.getContentResolver().delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        MediaStore.Downloads.DISPLAY_NAME+"=? AND "+MediaStore.Downloads.RELATIVE_PATH+"=?",
+                        new String[]{"MTZVN2027.mtz",Environment.DIRECTORY_DOWNLOADS+"/"});}catch(Exception ignored){}
+                    ContentValues cv=new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME,"MTZVN2027.mtz");
+                    cv.put(MediaStore.Downloads.MIME_TYPE,"application/octet-stream");
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
+                    uri=app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+                    if(uri==null)throw new IOException("Không tạo được tệp trong Downloads");
+                    try(InputStream in=app.getAssets().open("MTZVN2027.mtz");
+                        OutputStream out=app.getContentResolver().openOutputStream(uri)){
+                        byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)out.write(buf,0,n);
+                    }
+                    where="Downloads/MTZVN2027.mtz";
+                }else{
+                    File f=new File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),"MTZVN2027.mtz");
+                    try(InputStream in=app.getAssets().open("MTZVN2027.mtz");OutputStream out=new FileOutputStream(f)){
+                        byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)out.write(buf,0,n);
+                    }
+                    where=f.getAbsolutePath();
+                }
+                final Uri fileUri=uri; final String msg="Đã lưu vào "+where+" trên điện thoại.\n\nMở ứng dụng Chủ đề, nhập file MTZVN2027.mtz trong Downloads rồi Áp dụng.";
+                app.runOnUiThread(()->{
+                    Toast.makeText(app,"Đã lưu Downloads/MTZVN2027.mtz",Toast.LENGTH_LONG).show();
+                    new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+                        .setTitle("Đã lưu file chủ đề").setMessage(msg)
+                        .setPositiveButton("Mở Chủ đề",(d,i)->{
+                            // Mở thẳng file bằng app Chủ đề, không qua Share sheet.
+                            if(fileUri!=null){
+                                try{
+                                    app.startActivity(new Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(fileUri,"application/octet-stream")
+                                        .setPackage(Main.THEME)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                                    return;
+                                }catch(Exception ignored){}
+                            }
+                            app.openTheme();
+                        })
+                        .setNegativeButton("Đóng",null).show();
+                });
+            }catch(Exception e){
+                app.runOnUiThread(()->Toast.makeText(app,"Không xuất được file chủ đề: "+e.getMessage(),Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
     void history(){
         String message=prefs.getString("events","Chưa ghi nhận sự kiện nào.").replace("\n","\n\n");
         AlertDialog.Builder dialog=new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
@@ -218,10 +352,11 @@ final class Dashboard {
     }
     void help(){
         new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
-            .setTitle("Dashboard Việt hóa 1.5")
+            .setTitle("Dashboard Việt hóa "+Updater.currentName(app))
             .setMessage("1. Áp MTZVN bản thường và đặt tiếng Việt làm ngôn ngữ chính. Chủ đề có thể đổi hình nền và biểu tượng.\n\n2. Bật Tự áp lại MTZVN và cấp quyền Trợ năng cho “Giữ Cài đặt tiếng Việt”. Ứng dụng kiểm tra nhãn khi mở trang chính Cài đặt.\n\n3. Để phục hồi qua đêm, chạy Theo-doi.cmd trên PC rồi bật Phục hồi qua đêm. Sau hai lần báo thiếu tệp, ứng dụng có thể mở Chủ đề khi máy đang được sử dụng hoặc vừa mở khóa. Chạy lại công cụ sau khi khởi động máy.\n\n"+prefs.getString("probe","Chưa có mẫu đối chiếu."))
             .setPositiveButton("Đã hiểu",null).show();
     }
+    void otaStatus(String s){ if(otaInfo!=null) otaInfo.setText(s); }
     void refresh(){
         long time=prefs.getLong("time",0),age=System.currentTimeMillis()-time;
         int state=prefs.getInt("state",3);
@@ -230,7 +365,9 @@ final class Dashboard {
         title.setText(time==0?"Chưa có dữ liệu":stale?"Cần kiểm tra lại":names[state]);
         shield.kind=stale?7:state==0?9:10;shield.invalidate();
         String stamp=new SimpleDateFormat("HH:mm · dd/MM",Locale.ROOT).format(new Date(time));
-        detail.setText(time==0?"Chạy Theo-doi.cmd trên PC để bắt đầu.":(stale?"Lần cuối · ":prefs.getBoolean("direct",false)?"Trực tiếp · ":"ADB · ")+stamp);
+        detail.setText(time==0?"Chạy Theo-doi.cmd trên PC để bắt đầu.":
+            stale&&prefs.getBoolean("pending_recovery",false)?"Đã xác nhận thiếu tệp · Chờ đo mới sau mở khóa · "+stamp:
+            (stale?"Lần cuối · ":prefs.getBoolean("direct",false)?"Trực tiếp · ":"ADB · ")+stamp);
         boolean enabled=auto.isChecked();
         night.setEnabled(enabled);
         View parent=(View)night.getParent();parent.setEnabled(enabled);parent.setAlpha(enabled?1f:.65f);
@@ -239,7 +376,7 @@ final class Dashboard {
         activity.setVisibility(View.VISIBLE);
         activity.setText(Retention.status(app));
         access.setVisibility(View.VISIBLE);
-        access.setText(Guard.connected?"Đã kết nối":"Chạm để cấp quyền");
+        access.setText(Guard.connected?"Đã kết nối · Tự phục hồi được":"Chưa bật · Chỉ theo dõi, không tự phục hồi");
         access.setTextColor(Guard.connected?blue:dark?0xffffce8e:0xff914609);
         language.setVisibility(View.VISIBLE);
         Locale system=Resources.getSystem().getConfiguration().getLocales().get(0);
@@ -266,7 +403,10 @@ final class Dashboard {
                 case 5:c.drawCircle(12,12,9,p);c.drawOval(8,3,16,21,p);c.drawLine(3,12,21,12,p);break;
                 case 6:c.drawCircle(12,12,9,p);c.drawPoint(12,8,p);c.drawLine(12,12,12,16,p);break;
                 case 7:c.drawCircle(12,12,8,p);path.moveTo(12,8);path.lineTo(12,12);path.lineTo(15,14);break;
+                case 11:path.moveTo(19.8f,14);path.cubicTo(15,16,8,10,11,4);path.cubicTo(1,5,2,20,12,20);path.quadTo(18,20,19.8f,14);break;
+                case 12:c.drawCircle(12,12,9,p);c.drawCircle(8.5f,10,1.1f,p);c.drawCircle(12,7.5f,1.1f,p);c.drawCircle(15.5f,10,1.1f,p);path.moveTo(12,21);path.quadTo(10,17,13,16);path.quadTo(17,15,21,12);break;
                 case 8:path.moveTo(9,6);path.lineTo(15,12);path.lineTo(9,18);break;
+                case 13:path.moveTo(12,3);path.lineTo(12,15);path.moveTo(7,11);path.lineTo(12,16);path.lineTo(17,11);path.moveTo(4,20);path.lineTo(20,20);break;
                 default:
                     p.setStyle(Paint.Style.FILL);p.setColor(0x23ffffff);c.drawCircle(12,12,12,p);
                     p.setColor(0xffe1efff);path.moveTo(12,3);path.lineTo(19,6);path.lineTo(19,11);path.quadTo(19,17,12,21);path.quadTo(5,17,5,11);path.lineTo(5,6);path.close();c.drawPath(path,p);

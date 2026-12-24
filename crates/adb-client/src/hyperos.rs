@@ -43,6 +43,11 @@ pub const THEME_CATALOG: &[ThemePreset] = &[
         description: "Việt hóa sâu 28 module hệ thống (1.757 chuỗi Cài đặt, 6.010 chuỗi Bảo mật, 2.649 chuỗi SystemUI, Tài khoản Mi, Xiaomi Cloud, Smart Hub...).",
     },
     ThemePreset {
+        filename: "MTZVN2027.mtz",
+        title: "MTZVN 2027 (Việt hoá chuẩn Việt Nam, Đinh Mùi)",
+        description: "Việt hoá sâu như MTZVN, chuẩn ngày dd/MM/yyyy, Âm lịch Việt Nam, đồng hồ Đinh Mùi 2027, sáng & tối.",
+    },
+    ThemePreset {
         filename: "MTZOS4_kinhlong.mtz",
         title: "MTZVN Kính Lỏng (28 module)",
         description: "Giữ hiệu ứng kính lỏng kèm Việt hóa sâu 28 module Cài đặt, Bảo mật, SystemUI và ứng dụng hệ thống.",

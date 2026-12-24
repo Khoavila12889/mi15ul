@@ -42,7 +42,7 @@ public final class Retention extends Service {
         if(!Rules.fresh(age)) return "Đang chờ dữ liệu mới";
         int state=p.getInt("state",3);
         if(state!=0) return Main.labels[state];
-        return Guard.connected?"Đang theo dõi tệp Việt hóa":"Đang theo dõi · Cần bật Trợ năng";
+        return Guard.connected?"Đang theo dõi tệp Việt hóa":"Chỉ theo dõi · Thiếu Trợ năng, không tự phục hồi";
     }
     private Notification notification(String message){
         PendingIntent open=PendingIntent.getActivity(this,51,new Intent(this,Main.class)
@@ -88,9 +88,15 @@ public final class Retention extends Service {
         handler.postDelayed(poll,5000);
         return START_STICKY;
     }
+    public void onTaskRemoved(Intent rootIntent){
+        if(enabled(this)) Main.scheduleRecovery(this); // user swipe: recover only if still enabled
+        super.onTaskRemoved(rootIntent);
+    }
     public void onDestroy(){
         handler.removeCallbacksAndMessages(null);
-        if(current==this){current=null;event(this,"Đã dừng theo dõi nền");}
+        boolean wasCurrent=current==this;
+        if(wasCurrent){current=null;event(this,"Đã dừng theo dõi nền");}
+        if(wasCurrent && enabled(this)) Main.scheduleRecovery(this); // never restart after user turns it off
         super.onDestroy();
     }
     public IBinder onBind(Intent i){return null;}

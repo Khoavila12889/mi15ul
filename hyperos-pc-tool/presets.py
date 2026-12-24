@@ -38,6 +38,11 @@ THEME_CATALOG: list[ThemePreset] = [
         description="Việt hóa đầy đủ giao diện hệ thống, kể cả ngày giờ màn hình khóa.",
     ),
     ThemePreset(
+        filename="MTZVN2027.mtz",
+        title="MTZVN 2027 (Việt hoá chuẩn Việt Nam, Đinh Mùi)",
+        description="Việt hoá sâu như MTZVN, chuẩn ngày dd/MM/yyyy, Âm lịch Việt Nam, đồng hồ Đinh Mùi 2027, sáng & tối.",
+    ),
+    ThemePreset(
         filename="MTZOS4_kinhlong.mtz",
         title="MTZVN Kính Lỏng",
         description="Giữ hiệu ứng kính lỏng; thanh trạng thái và màn hình khóa giữ chữ gốc (không Việt hóa SystemUI).",

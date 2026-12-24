@@ -30,6 +30,28 @@ public class Main extends Activity {
                 SystemClock.elapsedRealtime()+1800000L,tick);
         else alarms.cancel(tick);
     }
+    static void scheduleRecovery(Context c){
+        SharedPreferences p=prefs(c);
+        if(!Rules.lifecycleRecover(p.getBoolean("auto",false),p.getBoolean("overnight",false))) return;
+        AlarmManager alarms=c.getSystemService(AlarmManager.class);
+        long[] delays=Rules.lifecycleDelays();
+        for(int i=0;i<delays.length;i++){
+            PendingIntent recover=PendingIntent.getBroadcast(c,21+i,new Intent(c,Recover.class),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime()+delays[i],recover);
+        }
+        Retention.event(c,"Đã hẹn phục hồi dịch vụ 2/4/7 giây");
+    }
+    public static class Recover extends BroadcastReceiver {
+        public void onReceive(Context c,Intent intent){
+            SharedPreferences p=prefs(c);
+            if(!Rules.lifecycleRecover(p.getBoolean("auto",false),p.getBoolean("overnight",false))) return;
+            Retention.sync(c); schedule(c);
+            PendingResult result=goAsync();
+            Probe.run(c,()->{try{check(c);}finally{result.finish();}});
+        }
+    }
     static void check(Context c){
         SharedPreferences p=prefs(c);
         if(!p.getBoolean("auto",false) || !p.getBoolean("overnight",false)) return;
@@ -45,6 +67,9 @@ public class Main extends Activity {
             }
         }else Guard.recover();
     }
+    public static class InstallResult extends BroadcastReceiver {
+        public void onReceive(Context c,Intent i){ Updater.onInstallResult(c,i); }
+    }
     public static class Watch extends BroadcastReceiver {
         public void onReceive(Context c,Intent intent){
             schedule(c);
@@ -57,7 +82,7 @@ public class Main extends Activity {
     public static class Boot extends BroadcastReceiver {
         public void onReceive(Context c, Intent i) {
             if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()))
-                prefs(c).edit().remove("time").remove("misses").remove("tries").remove("warned").remove("disconnected").apply();
+                prefs(c).edit().remove("time").remove("warned").remove("disconnected").apply(); // pending/misses survive; fresh measurement still required
             schedule(c);
             if(prefs(c).getBoolean("auto",false) && prefs(c).getBoolean("overnight",false)){
                 Retention.sync(c);
@@ -79,18 +104,28 @@ public class Main extends Activity {
             boolean changed=p.getInt("state",-1)!=state || !p.contains("time");
             SharedPreferences.Editor e = p.edit().putInt("state",state).putLong("time",System.currentTimeMillis());
             e.putBoolean("direct",direct);
-            if(!direct && state==0 && Guard.ID.equalsIgnoreCase(id) && digest!=null && digest.matches("[0-9a-f]{40}")){
+            if(!direct && state==0 && Guard.known(id) && digest!=null && digest.matches("[0-9a-f]{40}")){
                 if(!digest.equals(p.getString("baseline",""))) e.putString("probe","Đã lưu mẫu. Nhấn Kiểm tra lại trạng thái để thử đọc trực tiếp.");
                 e.putString("baseline",digest);
             }
-            if(!Guard.ID.equalsIgnoreCase(id)) e.remove("baseline").remove("probe");
+            if(!Guard.known(id)) e.remove("baseline").remove("probe");
             if (id!=null && id.matches("[a-fA-F0-9-]{36}")) e.putString("id",id);
-            int misses=Rules.misses(state,p.getInt("misses",0),System.currentTimeMillis()-p.getLong("time",0));
+            long now=System.currentTimeMillis();
+            int misses=Rules.misses(state,p.getInt("misses",0),now-p.getLong("time",0));
             e.putInt("misses",misses).remove("warned");
-            if(id==null || !Guard.ID.equalsIgnoreCase(id)) e.remove("id");
+            if(state==1 && misses>=2) e.putBoolean("pending_recovery",true).putLong("pending_since",p.getLong("pending_since",now));
+            if(state!=1) e.remove("pending_recovery").remove("pending_since");
+            if(p.getBoolean("verify_pending",false) && now-p.getLong("clicked_at",0)>=15000){
+                e.remove("verify_pending");
+                if(state==1){
+                    e.putInt("verify_tries",p.getInt("verify_tries",0)+1).putLong("last_failure",now)
+                     .putString("last","Lỗi xác minh: đã nhấn Áp dụng nhưng tệp vẫn thiếu. Sẽ thử lại có giới hạn.");
+                }
+            }
+            if(id==null || !Guard.known(id)) e.remove("id");
             if(state==0){
                 if(p.getInt("misses",0)>0) e.putString("last","Tệp đã trở lại. Mở Cài đặt để kiểm tra bản dịch.");
-                e.remove("tries");
+                e.remove("tries").remove("launch_tries").remove("click_tries").remove("verify_tries").remove("verify_pending").remove("last_failure");
             }
             e.apply();
             if(changed) Retention.event(c,labels[state]+(direct?" · Trực tiếp":" · ADB"));
@@ -109,11 +144,12 @@ public class Main extends Activity {
     static final String[] labels = {"Có tệp Việt hóa Cài đặt","Thiếu tệp Việt hóa Cài đặt","Nội dung tệp Cài đặt đã đổi","ADB không đọc được thư mục theme","Tiếng Việt không còn là ngôn ngữ chính"};
     Dashboard dashboard;
     void openTheme() {
-        String id=Guard.ID;
+        Guard.expectManual(this); // Guard canh: đúng bản đã chọn, bắt Can't load/chưa nạp
+        String id=Guard.selectedId(this);
         if (!id.isEmpty()) for(String suffix:new String[]{".module.detail.view.ThemeDetailActivity",".activity.ThemeDetailActivity"}) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("ViewLocalResource://view.local.resource#"+id))
-                    .setClassName(THEME,THEME+suffix).putExtra("REQUEST_RESOURCE_CODE","theme").putExtra("REQUEST_SOURCE_TYPE",1));
+                    .setClassName(THEME,THEME+suffix).putExtra("REQUEST_RESOURCE_CODE","theme").putExtra("REQUEST_SOURCE_TYPE",1).putExtra("REQUEST_APPLY_EVENT",true));
                 return;
             } catch(ActivityNotFoundException | SecurityException ignored) {}
         }
@@ -124,11 +160,26 @@ public class Main extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         dashboard=new Dashboard(this);
+        handleThemeMissing(getIntent());
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
     }
+    protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleThemeMissing(i);}
+    void handleThemeMissing(Intent i){
+        if(i==null) return;
+        String name=i.getStringExtra("theme_missing");
+        if(name==null) return;
+        i.removeExtra("theme_missing");
+        new AlertDialog.Builder(this)
+            .setTitle(name+" chưa nạp vào Chủ đề")
+            .setMessage("Chủ đề chưa có "+name+" nên không mở/áp dụng được (Can't load resource).\n\n"
+                +"Cách nạp: bấm Xuất file MTZVN2027.mtz, file lưu vào Downloads, mở file đó bằng ứng dụng Chủ đề rồi Áp dụng. "
+                +"Hoặc nạp bằng Dashboard PC.\n\nNạp xong, Mở / Áp dụng và tự phục hồi sẽ mở đúng "+name+".")
+            .setPositiveButton("Xuất file MTZVN2027.mtz",(d,x)->dashboard.exportTheme())
+            .setNegativeButton("Đóng",null).show();
+    }
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable tick=new Runnable(){public void run(){dashboard.refresh();handler.postDelayed(this,5000);}};
-    protected void onResume(){super.onResume();Retention.sync(this);tick.run();}
+    protected void onResume(){super.onResume();Retention.sync(this);tick.run();Updater.check(this,false,dashboard::otaStatus);}
     protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
 }

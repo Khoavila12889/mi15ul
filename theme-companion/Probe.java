@@ -59,7 +59,7 @@ final class Probe {
         SharedPreferences p=Main.prefs(c);
         String reference=p.getString("baseline","");
         long before=p.getLong("time",0);
-        if(reference.isEmpty() || !Guard.ID.equalsIgnoreCase(p.getString("id",""))){
+        if(reference.isEmpty() || !Guard.known(p.getString("id",""))){
             done.run();
             return;
         }
@@ -69,7 +69,7 @@ final class Probe {
                 try{
                     if(p.getLong("time",0)!=before || !reference.equals(p.getString("baseline",""))) return;
                     p.edit().putString("probe",state==3?"Cần theo dõi qua ADB. ROM không cho đọc hoặc tệp chưa ổn định.":"Đọc được trạng thái tệp trực tiếp.").apply();
-                    if(state!=3) Main.Report.record(c,state,Guard.ID,null,true);
+                    if(state!=3) Main.Report.record(c,state,p.getString("id",Guard.selectedId(c)),null,true);
                 }finally{done.run();}
             });
         });

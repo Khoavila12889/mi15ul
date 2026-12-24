@@ -23,7 +23,14 @@ public class RulesTest {
         assert Rules.misses(1,0,0)==1;
         assert Rules.misses(1,1,100)==1;
         assert Rules.misses(1,1,30000)==2;
-        assert Rules.misses(1,2,660001)==1;
+        assert Rules.misses(1,2,660001)==1; // timing counter resets; pending flag preserves incident
+        assert Rules.effectiveMisses(1,true)==2 && Rules.effectiveMisses(1,false)==1;
+        assert !Rules.recover(1,660001,Rules.effectiveMisses(1,true),true,0); // stale: measure first
+        assert Rules.recover(1,0,Rules.effectiveMisses(1,true),true,0); // fresh after unlock
+        assert Rules.retryAllowed(2,0) && !Rules.retryAllowed(3,0) && Rules.retryAllowed(3,1800001);
+        assert Rules.effectiveAttempts(2,2,2,0)==0 && Rules.effectiveAttempts(3,0,0,0)==2;
+        assert Rules.lifecycleRecover(true,true) && !Rules.lifecycleRecover(true,false) && !Rules.lifecycleRecover(false,true);
+        assert java.util.Arrays.equals(Rules.lifecycleDelays(),new long[]{2000,4000,7000});
         assert Rules.misses(0,2,30000)==0;
         assert Rules.compare("a","a")==0;
         assert Rules.compare("a","b")==2;
@@ -31,21 +38,21 @@ public class RulesTest {
         assert Rules.compare("","b")==3;
         for(int state:new int[]{0,2,3,4}) assert !Rules.recover(state,0,3,true,0);
         if(args.length>0){
-            int misses=0,eligible=0,restored=0;
+            int eligible=0,restored=0;
             long last=0;
             int confirmed=0;
             for(String line:java.nio.file.Files.readAllLines(java.nio.file.Path.of(args[0]))){
                 long now=Long.parseLong(line.split(" ")[0])*1000L;
                 int state=Integer.parseInt(line.split(" ")[1]);
+                int previous=confirmed;
                 confirmed=Rules.misses(state,confirmed,now-last);
                 if(state!=1 || now-last>660000) assert confirmed<2;
                 last=now;
-                if(state==0 && misses>0) restored++;
-                misses=state==1?misses+1:0;
-                if(Rules.recover(state,0,misses,true,0)) eligible++;
+                if(state==0 && previous>0) restored++;
+                if(Rules.recover(state,0,confirmed,true,0)) eligible++;
             }
-            assert eligible==24 && restored==1;
-            System.out.println("Replay: 24 eligible samples, 1 restoration");
+            assert eligible==4 && restored==1;
+            System.out.println("Replay: 4 eligible opportunities, 1 restoration");
         }
         System.out.println("Rules passed");
     }

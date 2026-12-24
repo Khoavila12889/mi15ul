@@ -7,9 +7,9 @@ New-Item -ItemType Directory -Force "$out/classes","$PSScriptRoot/../target/rele
 function Assert-BuildSuccess { if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)" } }
 Push-Location $out
 try {
-    & "$bt/aapt.exe" package -f -M "$PSScriptRoot/AndroidManifest.xml" -S "$PSScriptRoot/res" -I $lib -F raw.apk
+    & "$bt/aapt.exe" package -f -M "$PSScriptRoot/AndroidManifest.xml" -S "$PSScriptRoot/res" -A "$PSScriptRoot/assets" -I $lib -F raw.apk
     Assert-BuildSuccess
-    javac -encoding UTF-8 --release 11 -cp $lib -d classes "$PSScriptRoot/Main.java" "$PSScriptRoot/Guard.java" "$PSScriptRoot/Rules.java" "$PSScriptRoot/Probe.java" "$PSScriptRoot/Dashboard.java" "$PSScriptRoot/Retention.java"
+    javac -encoding UTF-8 --release 11 -cp $lib -d classes "$PSScriptRoot/Main.java" "$PSScriptRoot/Guard.java" "$PSScriptRoot/Rules.java" "$PSScriptRoot/Probe.java" "$PSScriptRoot/Dashboard.java" "$PSScriptRoot/Retention.java" "$PSScriptRoot/Updater.java"
     Assert-BuildSuccess
     $files=(Get-ChildItem classes -Filter *.class -Recurse).FullName
     java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --lib $lib --min-api 28 --output . $files

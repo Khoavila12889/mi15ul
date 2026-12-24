@@ -21,6 +21,19 @@ final class Rules {
     static boolean recover(int state, long age, int misses, boolean knownTheme, int attempts) {
         return state==1 && fresh(age) && misses>=2 && knownTheme && attempts<2;
     }
+    // Pending incident survives a long sleep, but recover() still needs a fresh measurement.
+    static int effectiveMisses(int misses,boolean pending){return pending?Math.max(2,misses):misses;}
+    // Separate launch/click/verify budgets: 3 recent failures each, then a 30-minute rest.
+    // Two temporary failures therefore never exhaust recovery for the whole incident.
+    static boolean retryAllowed(int failures,long lastFailureAge){
+        return failures<3 || lastFailureAge>1800000L;
+    }
+    static int effectiveAttempts(int launch,int click,int verify,long lastFailureAge){
+        return retryAllowed(launch,lastFailureAge)&&retryAllowed(click,lastFailureAge)
+            &&retryAllowed(verify,lastFailureAge)?0:2;
+    }
+    static boolean lifecycleRecover(boolean auto,boolean overnight){return auto&&overnight;}
+    static long[] lifecycleDelays(){return new long[]{2000L,4000L,7000L};}
     static int count(Set<String> texts,String... options) {
         int n=0;
         for(String s:options) if(texts.contains(s)) n++;
