@@ -4,10 +4,10 @@ import java.util.Set;
 
 final class Rules {
     // Settings, SystemUI, Gallery. Only compare against reviewed packages.
-    static final String[] PACKS={"MTZVN","MTZVN 2027.4","MTZVN 2027.3"};
+    static final String[] PACKS={"MTZVN","MTZVN 2027.6","MTZVN 2027.3"};
     static final String[] SAMPLES={
         "136d6153a7d43882dff243543663069c3b7dd7df:5dfd71100ee5e3d36743b7bd51d1222feb3d9cc6:9739120ef3f94aee91e95bf43a8ddab037e37e98",
-        "a86fd58b3a9c26e12ec5a68a9381e034ddd2ca1f:363b3bc2e977bb5986a24ad81301da8af1859af4:0664a31b5ca925844f22e03b0c49ffb7e803e032",
+        "558359b4b79a887cd04a988788f4aeb42aa5dcb7:a1c53492a4b5bd262712599d0d939655e8234cd5:977ad687cb13611674ccef629e620ebe60ac43f4",
         "773813192c59cc5e7f100cdebcfd8e9441bf8316:f1888e9ca55e76ad448e295d0312882854c67f50:f8186830384e05e3c883ea71ed871dc30df5dde2"
     };
     static int identify(String sample){
@@ -20,13 +20,13 @@ final class Rules {
     }
     static boolean fresh(long age){return age>=0 && age<=660000;}
     static String history(String previous,String entry){
-        String[] lines=(entry+"\n"+previous).split("\n",31);
-        return String.join("\n",java.util.Arrays.copyOf(lines,Math.min(30,lines.length))).trim();
+        String[] lines=(entry+"\n"+previous).split("\n",201);
+        return String.join("\n",java.util.Arrays.copyOf(lines,Math.min(200,lines.length))).trim();
     }
     static int misses(int state,int previous,long age){
         if(state!=1) return 0;
         if(previous==0 || !fresh(age)) return 1;
-        return age>=15000?2:previous;
+        return age>=10000?2:previous;
     }
     static int compare(String expected,String actual){
         if(actual.isEmpty()) return 1;
@@ -38,10 +38,10 @@ final class Rules {
     }
     // Pending incident survives a long sleep, but recover() still needs a fresh measurement.
     static int effectiveMisses(int misses,boolean pending){return pending?Math.max(2,misses):misses;}
-    // Separate launch/click/verify budgets: 3 recent failures each, then a 30-minute rest.
+    // Separate launch/click/verify budgets: 3 recent failures each, then a 10-minute rest.
     // Two temporary failures therefore never exhaust recovery for the whole incident.
     static boolean retryAllowed(int failures,long lastFailureAge){
-        return failures<3 || lastFailureAge>1800000L;
+        return failures<3 || lastFailureAge>600000L;
     }
     static int effectiveAttempts(int launch,int click,int verify,long lastFailureAge){
         return retryAllowed(launch,lastFailureAge)&&retryAllowed(click,lastFailureAge)
@@ -68,7 +68,35 @@ final class Rules {
             "mạng di động","tìm kiếm cài đặt","màn hình chính","ứng dụng","pin","màn hình khóa",
             "âm thanh & rung","tùy chọn kết nối khác","tài khoản xiaomi")>=1;
     }
+    static String norm(String s) {
+        return s == null ? "" : s.trim().toLowerCase(java.util.Locale.ROOT)
+            .replaceAll("\\s+", " ");
+    }
+    // Nút Áp dụng của Chủ đề đổi chữ theo ngôn ngữ/trang: chi tiết "Áp dụng",
+    // chọn thành phần "Áp dụng mục đã chọn", bản Anh/Trung tương ứng.
+    // Khớp tuyệt đối 3 chữ cũ là nguyên nhân log 07:02:50 25/12 không tìm thấy nút.
+    // Vẫn loại trạng thái đã áp ("đã áp dụng"/"applied"/"已应用") để không nhấn nhầm.
     static boolean apply(String s) {
-        return s.equals("áp dụng") || s.equals("apply") || s.equals("应用");
+        String t = norm(s);
+        if (t.contains("đã áp dụng") || t.contains("applied") || t.contains("已应用")
+            || t.contains("đang dùng") || t.contains("in use") || t.contains("使用中")) return false;
+        switch (t) {
+            case "áp dụng": case "áp dụng mục đã chọn": case "áp dụng ngay":
+            case "apply": case "apply selected": case "apply now":
+            case "应用": case "立即应用": case "应用所选": case "应用主题": case "使用":
+                return true;
+            default:
+                return false;
+        }
+    }
+    // Hộp thoại chắn trang chi tiết (vd "Tôi biết" lần đầu mở theme) phải đóng trước.
+    static boolean dismiss(String s) {
+        switch (norm(s)) {
+            case "tôi biết": case "đã hiểu": case "đồng ý": case "ok":
+            case "i know": case "got it": case "知道了": case "确定":
+                return true;
+            default:
+                return false;
+        }
     }
 }

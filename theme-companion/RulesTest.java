@@ -11,8 +11,8 @@ public class RulesTest {
         assert Rules.verify(1,Rules.SAMPLES[1].substring(0,82)+Rules.SAMPLES[2].substring(82))==2;
         String history="";
         for(int i=0;i<45;i++) history=Rules.history(history,"event "+i);
-        assert history.split("\n").length==30;
-        assert history.startsWith("event 44\n") && history.endsWith("event 15");
+        assert history.split("\n").length==45; // trần lịch sử 200 từ bản Nhật ký realtime
+        assert history.startsWith("event 44\n") && history.endsWith("event 0");
         assert !Rules.fresh(-1) && Rules.fresh(0) && Rules.fresh(660000) && !Rules.fresh(660001);
         assert Rules.english(Set.of("settings","about phone","wi-fi","bluetooth"));
         assert !Rules.english(Set.of("settings","wi-fi","bluetooth","xiaomi account"));
@@ -20,7 +20,11 @@ public class RulesTest {
         assert Rules.vietnamese(Set.of("cài đặt","thiết bị của tôi"));
         assert !Rules.english(Set.of("cài đặt","thiết bị của tôi","wi-fi","bluetooth"));
         assert Rules.apply("áp dụng") && Rules.apply("apply") && Rules.apply("应用");
-        assert !Rules.apply("apply now") && !Rules.apply("buy");
+        assert Rules.apply("Áp dụng mục đã chọn") && Rules.apply("Apply selected")
+            && Rules.apply("立即应用") && Rules.apply("  Áp   dụng ");
+        assert !Rules.apply("đã áp dụng") && !Rules.apply("applied") && !Rules.apply("已应用")
+            && !Rules.apply("buy") && !Rules.apply("tải xuống");
+        assert Rules.dismiss("Tôi biết") && Rules.dismiss("知道了") && !Rules.dismiss("áp dụng");
         assert Rules.recover(1,660000,2,true,1);
         assert !Rules.recover(1,660001,2,true,0);
         assert !Rules.recover(1,-1,2,true,0);

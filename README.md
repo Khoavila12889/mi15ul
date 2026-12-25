@@ -208,6 +208,10 @@ cargo test --workspace --locked
 
 [Workflow phát hành](.github/workflows/release.yml) chạy với tag dạng `v*` và kiểm tra phiên bản khớp với workspace. Các target gồm Windows x64, macOS Intel và Apple Silicon. Bước đóng gói Windows tạo tệp thực thi, SHA-256 và manifest cập nhật OTA.
 
+## Dashboard Việt hoá (theme-companion)
+
+APK Android `theme-companion/` giữ tiếng Việt HyperOS bằng theme MTZVN/MTZVN 2027. Trạng thái bảo trì, cơ chế nạp theme qua PC, việc đã làm/chưa làm và hướng nghiên cứu tiếp ghi ở [theme-companion/README.md mục 10](theme-companion/README.md#trang-thai-bao-tri).
+
 ## Đóng góp và giấy phép
 
 Đọc [hướng dẫn đóng góp](CONTRIBUTING.md) và [chính sách bảo mật](SECURITY.md). Khi báo lỗi, ghi rõ phiên bản Dashboard, hệ điều hành máy tính, model điện thoại, phiên bản Android hoặc ROM, kết quả mong đợi và các bước tái hiện.

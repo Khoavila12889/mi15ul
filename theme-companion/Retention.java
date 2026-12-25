@@ -19,7 +19,7 @@ public final class Retention extends Service {
     static boolean running(){return current!=null;}
     static void event(Context c,String text){
         SharedPreferences p=Main.prefs(c);
-        String line=android.text.format.DateFormat.format("dd/MM HH:mm",System.currentTimeMillis())+"   "+text;
+        String line=android.text.format.DateFormat.format("dd/MM HH:mm:ss",System.currentTimeMillis())+"   "+text;
         p.edit().putString("events",Rules.history(p.getString("events",""),line)).apply();
     }
     static void sync(Context c){
@@ -63,16 +63,17 @@ public final class Retention extends Service {
     private final Runnable poll=new Runnable(){
         public void run(){
             if(current!=Retention.this || !enabled(Retention.this)){stopSelf();return;}
+            Guard.audit(Retention.this);
             SharedPreferences p=Main.prefs(Retention.this);
             long age=System.currentTimeMillis()-p.getLong("time",0);
             Runnable finish=()->{
                 if(current!=Retention.this || !enabled(Retention.this)) return;
                 Main.check(Retention.this);
                 update();
-                handler.postDelayed(this,300000L);
+                handler.postDelayed(this,60000L);
             };
             // Reuse a recent shell measurement instead of hashing the same file twice.
-            if(age>=0 && age<270000) finish.run();
+            if(age>=0 && age<50000) finish.run();
             else Probe.run(Retention.this,finish);
         }
     };

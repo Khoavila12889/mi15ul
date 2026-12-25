@@ -18,14 +18,14 @@ if [ ! -f "$ROOT/theme-companion/assets/MTZVN2027.mtz" ]; then
 fi
 "$BT/aapt" package -f -M "$ROOT/theme-companion/AndroidManifest.xml" \
   -S "$ROOT/theme-companion/res" -A "$ROOT/theme-companion/assets" -I "$LIB" -F "$OUT/raw.apk"
-"$JAVA_HOME/bin/javac" -encoding UTF-8 --release 11 -cp "$LIB" -d "$OUT/classes" \
+"$JAVA_HOME/bin/javac" -encoding UTF-8 --release 11 -cp "$LIB:$ROOT/theme-companion/libs/shizuku-api.jar:$ROOT/theme-companion/libs/shizuku-provider.jar" -d "$OUT/classes" \
   "$ROOT"/theme-companion/Main.java "$ROOT"/theme-companion/Guard.java \
   "$ROOT"/theme-companion/Rules.java "$ROOT"/theme-companion/Probe.java \
   "$ROOT"/theme-companion/Dashboard.java "$ROOT"/theme-companion/Retention.java \
-  "$ROOT"/theme-companion/Updater.java
+  "$ROOT"/theme-companion/Updater.java "$ROOT"/theme-companion/Unlock.java
 cd "$OUT"
 "$JAVA_HOME/bin/java" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --lib "$LIB" --min-api 28 \
-  --output . $(find classes -name '*.class')
+  --output . $(find classes -name '*.class') "$ROOT/theme-companion/libs/shizuku-api.jar" "$ROOT/theme-companion/libs/shizuku-provider.jar"
 "$BT/aapt" add raw.apk classes.dex >/dev/null
 "$BT/zipalign" -f 4 raw.apk aligned.apk
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" sign --ks "$KEYSTORE" \

@@ -23,3 +23,6 @@
 /zalo-*.txt
 /zalo-*.log
 /advanced-tools-test-build.log
+
+# Ban sao dung lai duoc, nguon chuan: theme-companion/assets/MTZVN2027.mtz + themes/build_mtzvn2027.py
+/themes/MTZVN2027.mtz

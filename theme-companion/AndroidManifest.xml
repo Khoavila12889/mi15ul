@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.dashboard.theme" android:versionCode="17" android:versionName="2.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.dashboard.theme" android:versionCode="25" android:versionName="3.4">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
     <queries><package android:name="com.android.thememanager"/></queries>
     <application android:usesCleartextTraffic="true" android:allowBackup="false" android:label="Dashboard Việt hóa" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".Main" android:exported="true">
@@ -23,7 +25,9 @@
         <receiver android:name=".Main$Recover" android:exported="false"/>
         <receiver android:name=".Main$InstallResult" android:exported="false"/>
         <receiver android:name=".Main$Boot" android:exported="false">
-            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>
+    <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="vn.dashboard.theme.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
     </application>
 </manifest>

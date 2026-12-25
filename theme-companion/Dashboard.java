@@ -111,6 +111,8 @@ final class Dashboard {
         night=toggle(safety,1,"Phục hồi qua đêm",prefs.getBoolean("overnight",false));
         divider(safety);
         access=link(safety,2,"Quyền Trợ năng",v->settings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        divider(safety);
+        link(safety,2,"Mở khoá Trợ năng không cần PC",v->Unlock.run(app,this::refresh));
         auto.setOnCheckedChangeListener((b,on)->{
             prefs.edit().putBoolean("auto",on).apply();
             Main.schedule(app); Retention.sync(app); refresh();
@@ -124,7 +126,7 @@ final class Dashboard {
         add(body,last,8);
         section("Thao tác nhanh");
         LinearLayout tools=card();
-        activity=link(tools,7,"Nhật ký bảo vệ",v->history());
+        activity=link(tools,7,"Nhật ký realtime",v->history());
         divider(tools);
         link(tools,3,"Mở Chủ đề "+Rules.PACKS[Guard.selectedIndex(app)],v->app.openTheme());
         divider(tools);
@@ -156,7 +158,7 @@ final class Dashboard {
         divider(packs);
         link(packs,3,"Mở / Áp dụng chủ đề đã chọn",v->app.openTheme());
         divider(packs);
-        link(packs,4,"Xuất MTZVN 2027.4",v->exportTheme());
+        link(packs,4,"Xuất MTZVN 2027.6",v->exportTheme());
         TextView packHint=text("Chọn bản rồi nhấn Mở / Áp dụng. Sau khi nhập, chạy Theo-doi.cmd để đồng bộ ID. Kiểm tra đối chiếu Cài đặt, SystemUI và Thư viện.",13,muted,false);
         pad(packHint,5,0,5,0);add(body,packHint,8);
         section("Cập nhật ứng dụng");
@@ -271,7 +273,7 @@ final class Dashboard {
         TextView hint=text("",13,muted,false);add(group,hint,1);
         Switch s=new Switch(app);s.setTag(hint);s.setChecked(value);s.setMinHeight(dp(48));s.setMinWidth(dp(48));
         int[][] states={{android.R.attr.state_checked},{}};
-        s.setTrackTintList(new ColorStateList(states,new int[]{lighten(accent),dark?0xff566277:0xffa2acc0}));
+        s.setTrackTintList(new ColorStateList(states,new int[]{accent,dark?0xff566277:0xffc3cad9}));
         s.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         r.addView(s);
         group.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -322,7 +324,7 @@ final class Dashboard {
                     }
                     where=f.getAbsolutePath();
                 }
-                final Uri fileUri=uri; final String msg="Đã lưu vào "+where+" trên điện thoại.\n\nMở ứng dụng Chủ đề, nhập file MTZVN2027.mtz trong Downloads rồi Áp dụng.";
+                final Uri fileUri=uri; final String msg="Đã lưu vào "+where+" trên điện thoại.\n\nNạp file này bằng Dashboard trên PC (Nạp Theme) rồi Áp dụng trong Chủ đề.\n\nKHÔNG dùng Nhập trong Chủ đề: nạp kiểu đó bị coi là theme bên thứ ba, Áp dụng sẽ báo Không thể kết nối mạng.";
                 app.runOnUiThread(()->{
                     Toast.makeText(app,"Đã lưu Downloads/MTZVN2027.mtz",Toast.LENGTH_LONG).show();
                     new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
@@ -350,12 +352,32 @@ final class Dashboard {
         }).start();
     }
     void history(){
-        String message=prefs.getString("events","Chưa ghi nhận sự kiện nào.").replace("\n","\n\n");
+        LinearLayout box=new LinearLayout(app);box.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(16*app.getResources().getDisplayMetrics().density);box.setPadding(pad,pad/2,pad,0);
+        TextView status=new TextView(app);status.setTextSize(13);status.setTextColor(muted);box.addView(status);
+        ScrollView scroll=new ScrollView(app);
+        TextView log=new TextView(app);log.setTextSize(14);log.setTextColor(ink);log.setLineSpacing(0,1.35f);
+        scroll.addView(log);box.addView(scroll,new LinearLayout.LayoutParams(-1,(int)(420*app.getResources().getDisplayMetrics().density)));
         AlertDialog.Builder dialog=new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
-            .setTitle("Nhật ký bảo vệ").setMessage(message).setPositiveButton("Đóng",null);
+            .setTitle("Nhật ký realtime").setView(box).setPositiveButton("Đóng",null);
         if(Retention.enabled(app) && !Retention.running())
             dialog.setNeutralButton("Chạy lại",(d,i)->Retention.sync(app));
-        dialog.show();
+        AlertDialog shown=dialog.show();
+        Handler handler=new Handler(Looper.getMainLooper());
+        Runnable tick=new Runnable(){public void run(){
+            if(!shown.isShowing())return;
+            Guard.audit(app);
+            String now=new SimpleDateFormat("HH:mm:ss · dd/MM/yyyy",Locale.ROOT).format(new Date());
+            boolean accessOk=Guard.connected;
+            status.setTextColor(accessOk?muted:(dark?0xffffce8e:0xffb3261e));
+            status.setText("● LIVE "+now+" · Dịch vụ "+(Retention.running()?"đang chạy":"đã dừng")
+                +" · Trợ năng "+(accessOk?"đã kết nối":Guard.enabledInSettings(app)?"⚠ bật nhưng chưa kết nối":"⚠ ĐÃ TẮT/KHOÁ")
+                +(accessOk?"":"\n⚠ Không tự phục hồi được. Mở khoá bằng ADB rồi bật lại Trợ năng.")
+                +"\nTự làm mới mỗi giây · mới nhất ở trên");
+            log.setText(prefs.getString("events","Chưa ghi nhận sự kiện nào.").replace("\n","\n\n"));
+            handler.postDelayed(this,1000);
+        }};
+        tick.run();
     }
     void help(){
         new AlertDialog.Builder(app,dark?AlertDialog.THEME_DEVICE_DEFAULT_DARK:AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
@@ -365,6 +387,7 @@ final class Dashboard {
     }
     void otaStatus(String s){ if(otaInfo!=null) otaInfo.setText(s); }
     void refresh(){
+        Guard.audit(app);
         long time=prefs.getLong("time",0),age=System.currentTimeMillis()-time;
         int state=prefs.getInt("state",3);
         boolean stale=time==0 || age<0 || age>660000;

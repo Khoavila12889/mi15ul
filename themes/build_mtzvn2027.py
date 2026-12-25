@@ -16,8 +16,12 @@ REG = "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
 
 REPL = [
     ("Lịch Truyền thống Trung Quốc", "Âm lịch Việt Nam"),
-    ("<title>MTZVN</title>", "<title>MTZVN 2027</title>"),
-    ("<version>1.0</version>", "<version>2027.4</version>"),
+    # 2027.6: description.xml GIỮ NGUYÊN byte bản MTZVN cũ (title MTZVN,
+    # version 1.0) — chỉ patch tối thiểu Gallery/date trong module.
+    # Nguyên nhân "Không thể kết nối mạng": nạp bằng Nhập .mtz trong Themes
+    # bị ghi metadata bên thứ ba -> Áp dụng phải xác thực mạng Xiaomi.
+    # Bản cũ áp được vì nạp qua PC tool (isThirdParties=false).
+    # => Nạp 2027.6 bằng Dashboard PC (Nạp Theme), KHÔNG Nhập trong Themes.
 ]
 
 # Gallery HyperOS mới đổi tên chuỗi (Photos/Today/Yesterday/Albums còn tiếng Anh
@@ -218,7 +222,6 @@ def preview(kind):
 def main():
     zin = zipfile.ZipFile(SRC)
     previews = {
-        "preview/preview_cover_0.jpg": preview("cover"),
         "preview/preview_launcher_0.jpg": preview("cover"),
         "preview/preview_launcher_1.jpg": preview("lockscreen"),
         "preview/preview_launcher_2.jpg": preview("cover"),
@@ -232,33 +235,38 @@ def main():
             if item.filename in previews:
                 data = previews[item.filename]
             elif item.filename == "description.xml":
-                data = patch_xml(item.filename, data.decode()).encode()
+                pass  # giữ nguyên byte description.xml của MTZVN cũ
             elif item.filename == "clock_2x4":
                 zz = zipfile.ZipFile(io.BytesIO(data))
                 buf = io.BytesIO()
                 with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zo:
-                    for n in zz.namelist():
-                        zo.writestr(n, patch_clock(zz.read(n).decode()).encode())
+                    for zi in zz.infolist():
+                        zo.writestr(zi, patch_clock(zz.read(zi.filename).decode()).encode())
                 data = buf.getvalue()
             else:
                 # module zip: patch theme_values.xml (light + nightmode)
                 try:
                     zz = zipfile.ZipFile(io.BytesIO(data))
                     if any(n.endswith("theme_values.xml") for n in zz.namelist()):
-                        buf = io.BytesIO()
-                        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zo:
-                            for n in zz.namelist():
-                                d = zz.read(n)
-                                if n.endswith("theme_values.xml"):
-                                    t = patch_xml(n, d.decode())
-                                    if item.filename == "com.miui.gallery":
-                                        t = patch_gallery(t)
-                                    d = t.encode()
-                                zo.writestr(n, d)
-                        data = buf.getvalue()
+                        # Chỉ đóng gói lại module thật sự đổi; module nguyên vẹn giữ
+                        # đúng byte gốc của MTZVN cũ (tránh Themes xác thực lại).
+                        changed = {}
+                        for zi in zz.infolist():
+                            if zi.filename.endswith("theme_values.xml"):
+                                t = patch_xml(zi.filename, zz.read(zi.filename).decode())
+                                if item.filename == "com.miui.gallery":
+                                    t = patch_gallery(t)
+                                if t.encode() != zz.read(zi.filename):
+                                    changed[zi.filename] = t.encode()
+                        if changed:
+                            buf = io.BytesIO()
+                            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zo:
+                                for zi in zz.infolist():
+                                    zo.writestr(zi, changed.get(zi.filename, zz.read(zi.filename)))
+                            data = buf.getvalue()
                 except zipfile.BadZipFile:
                     pass
-            zout.writestr(item.filename, data)
+            zout.writestr(item, data)
             seen.add(item.filename)
         for name, data in previews.items():
             if name not in seen:

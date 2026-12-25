@@ -1,19 +1,19 @@
-# Dashboard Việt hóa 2.6
+# Dashboard Việt hóa 3.4
 
-Ứng dụng Android hỗ trợ duy trì bản dịch tiếng Việt của **Cài đặt HyperOS** bằng theme MTZVN. Ứng dụng theo dõi tệp tài nguyên và có thể mở Chủ đề để thử áp lại theme khi người dùng đã bật Trợ năng. APK có sẵn MTZVN 2027.4 để xuất. Bản 2027.3 cần nhập riêng.
+Ứng dụng Android hỗ trợ duy trì bản dịch tiếng Việt của **Cài đặt HyperOS** bằng theme MTZVN. Ứng dụng theo dõi tệp tài nguyên và có thể mở Chủ đề để thử áp lại theme khi người dùng đã bật Trợ năng. APK có sẵn MTZVN 2027.6 để xuất. Bản 2027.3 cần nhập riêng.
 
 | Thông tin | Giá trị |
 |---|---|
 | Gói Android | `vn.dashboard.theme` |
-| Phiên bản | 2.6 · versionCode 17 |
+| Phiên bản | 3.4 · versionCode 25 |
 | Điểm vào | `vn.dashboard.theme.Main` |
 | Android | minSdk 28, targetSdk 36, biên dịch với android-36 |
 | Thiết bị đã kiểm tra cài đặt | Xiaomi 15 Ultra, HyperOS |
 | Tệp theo dõi | Cài đặt, SystemUI và Thư viện trong `/data/system/theme/` |
-| Bản hỗ trợ | MTZVN, MTZVN 2027.4 và MTZVN 2027.3 |
+| Bản hỗ trợ | MTZVN, MTZVN 2027.6 và MTZVN 2027.3 |
 | Tệp cài đặt | `Dashboard-VietHoa.apk` |
 
-**Kiểm chứng 2.6.** Đã chạy kiểm thử Java, shell và đo qua ADB trên Xiaomi 15 Ultra. Chưa kiểm thử phục hồi qua đêm. Xem [đối chiếu Pro Max bằng Craft Anything](PRO-MAX.md).
+**Kiểm chứng tới 3.4 (25/12/2026).** Theme 2027.6 đã áp thành công trên Xiaomi 15 Ultra khi nạp bằng Dashboard PC. Phục hồi tự động qua đêm **chưa** được chứng minh: sáng 25/12 app phát hiện thiếu tệp và tự mở Chủ đề nhưng bản 3.3 không tìm thấy nút Áp dụng; 3.4 sửa nhận diện nút và chờ log máy thật. Xem mục 10 để biết việc đã làm/chưa làm và [đối chiếu Pro Max](PRO-MAX.md).
 
 ## Mục lục
 
@@ -26,6 +26,7 @@
 7. [Build, ký và đóng gói](#build)
 8. [Kiểm thử](#kiem-thu)
 9. [Chẩn đoán và bảo trì](#chan-doan)
+10. [Trạng thái bảo trì 25/12/2026: đã làm / chưa làm](#trang-thai-bao-tri)
 
 <a id="su-dung"></a>
 ## 1. Sử dụng trên điện thoại
@@ -38,7 +39,7 @@
 4. Muốn theo dõi nền, bật thêm **Phục hồi qua đêm**. Kiểm tra dòng trạng thái trong **Nhật ký bảo vệ**. Nhấn **Kiểm tra lại** để xem máy có cho phép đọc trực tiếp hay cần ADB.
 5. Có thể ngắt kết nối PC sau lần đo đầu. Sau reboot, chạy lại `Theo-doi.cmd` nếu APK không thể tự đọc tệp. Chạy lại sau khi đổi theme có chủ đích và xác nhận tệp mới đúng.
 
-**Quan trọng** — Chọn phiên bản chỉ thay đổi mục tiêu. Với 2027.4, xuất từ APK và nhập vào Chủ đề. Với 2027.3, giữ file đã nhập. Chạy lại Theo-doi.cmd bản 2.6 sau khi nhập hoặc khởi động lại máy. Đợi đồng bộ ID, mở bản đã chọn, nhấn Áp dụng và kiểm tra lại. Nếu APK thiếu quyền đọc, chờ báo cáo ADB tiếp theo (tối đa khoảng 5 phút).
+**Quan trọng** — Chọn phiên bản chỉ thay đổi mục tiêu. Với 2027.6, xuất từ APK và nạp bằng Dashboard PC (không Nhập trong Chủ đề — bị xác thực mạng bên thứ ba). Với 2027.3, giữ file đã nhập. Chạy lại Theo-doi.cmd bản hiện hành sau khi nhập hoặc khởi động lại máy. Đợi đồng bộ ID, mở bản đã chọn, nhấn Áp dụng và kiểm tra lại. Nếu APK thiếu quyền đọc, chờ báo cáo ADB tiếp theo (tối đa khoảng 5 phút).
 
 | Mục đích | Thao tác |
 |---|---|
@@ -63,7 +64,7 @@
 | Công cụ PC | Windows PowerShell, Android Platform Tools, shell Android. Git Bash dùng để chạy kiểm thử shell trên Windows. |
 | Biên dịch | Android SDK Build Tools 36.0.0, AAPT, javac, D8, zipalign, apksigner. |
 
-Đây là mã nguồn APK và công cụ đồng hành. Không cần Gradle, Kotlin, Compose, Flutter, máy chủ, tài khoản hay thư viện giao diện bên ngoài. APK không tích hợp Shizuku, không yêu cầu root và không xin quyền Internet. ADB Wi-Fi do PC và Android quản lý.
+Đây là mã nguồn APK và công cụ đồng hành. Không cần Gradle, Kotlin, Compose, Flutter, máy chủ, tài khoản hay thư viện giao diện bên ngoài. APK không yêu cầu root. Từ 3.3 có tích hợp thư viện Shizuku để mở khoá Trợ năng không cần PC (chưa test trên máy thật, xem mục 10) và có quyền Internet cho OTA. ADB Wi-Fi do PC và Android quản lý.
 
 **Phạm vi bản nguồn ZIP.** Thư mục `theme-companion/` chứa toàn bộ mã APK, tài nguyên, script và kiểm thử. Gói nguồn không chứa khóa ký, thông tin điện thoại, APK Pro Max, Android SDK, chương trình Dashboard Windows hoặc toàn bộ dự án Rust. `LICENSE` ở gốc là tệp giấy phép của kho dự án. Các tệp ngoài gói cần cho từng thao tác được nêu ở mục 7.
 
@@ -138,7 +139,7 @@ flowchart TD
 
 ### Hai nguồn đo
 
-`watch.sh` quét metadata mỗi vòng và gửi ID theo hash gói nhập qua `local_1` (2027.4), `local_2` (2027.3). Báo cáo ADB gửi `sample` gồm ba mã SHA-1 phân cách bằng dấu hai chấm. APK quyết định kết quả theo Rules.SAMPLES. Mã trạng thái của shell chỉ mô tả riêng tệp Cài đặt trong phiên.
+`watch.sh` quét metadata mỗi vòng và gửi ID theo hash gói nhập qua `local_1` (2027.6), `local_2` (2027.3). Báo cáo ADB gửi `sample` gồm ba mã SHA-1 phân cách bằng dấu hai chấm. APK quyết định kết quả theo Rules.SAMPLES. Mã trạng thái của shell chỉ mô tả riêng tệp Cài đặt trong phiên.
 
 `Probe.java` đọc trực tiếp nếu Android cho phép. Giới hạn đọc là 8 MiB. Lỗi quyền, tệp không ổn định hoặc vượt giới hạn khiến phép đo trực tiếp không khả dụng. SHA-1 ở đây chỉ để so sánh nội dung, không xác thực tác giả hoặc chữ ký theme.
 
@@ -307,3 +308,43 @@ Kiểm tra thủ công ở ba thời điểm: sau khi bật, sau khi khóa và m
 - Thay quy tắc ở `Rules.java`, cập nhật `RulesTest.java`. Nếu thay tên theme, rà soát cả `Guard.ID`, URI, nhãn, bộ lọc sự kiện và cách chọn metadata trong `watch.sh`.
 - Khi thay mã trạng thái, đồng bộ `watch.sh`, `Monitor.ps1`, `Main.labels`, `Dashboard.refresh()`, `Probe`, `Rules` và các kiểm thử. Trong kho đầy đủ, kiểm tra luôn phía Rust.
 - Khi phát hành, tăng versionCode và versionName trong manifest, đổi tiêu đề trợ giúp, tên thư mục trong Release.ps1 và thông tin phiên bản trong README. Kiểm tra cài mới, cài đè, quyền bị từ chối, dữ liệu cũ, màn hình khóa và reboot.
+
+
+<a id="trang-thai-bao-tri"></a>
+## 10. Trạng thái bảo trì 25/12/2026: đã làm / chưa làm
+
+Mục này là sổ ghi để clone về nghiên cứu tiếp. Phân biệt rõ **đã chứng minh trên máy thật** với **đã code/build nhưng chưa có verdict**. Không ghi "đã fix" cho mục chưa qua máy thật.
+
+### Cơ chế đã xác định
+
+- **Cách nạp theme quyết định xác thực.** MTZVN 2027 nạp bằng **Nhập** trong Chủ đề bị ghi là theme bên thứ ba (`isThirdParties=true`): bấm Áp dụng, Chủ đề gọi server Xiaomi xác thực và báo "Không thể kết nối mạng" trên cả 5G lẫn Wi-Fi. Nạp cùng file bằng **Dashboard PC** ghi `isThirdParties=false` nên Áp dụng qua, không xác thực mạng. Đổi title/version/description không cứu được đường Nhập. Quy trình đúng: xuất `MTZVN2027.mtz` → nạp bằng Dashboard PC → Áp dụng. File `.mtz` mở từ Downloads trên máy test bị MicUp chiếm mặc định, Open-with chỉ có MicUp, nên không dùng đường mở file.
+- **ID theme** suy từ nội dung file: `nameUUIDFromBytes("mtztool-theme:" + sha1(.mtz))`. Đổi file là đổi ID, phải cập nhật Guard/Rules và đồng bộ ID (Theo-doi.cmd) sau khi nạp bản mới. Guard chỉ bấm Áp dụng khi trang Chủ đề hiện đúng tên bản đã chọn, tránh mở/bấm nhầm bản cũ.
+- **Trợ năng bị khoá vì cài sideload.** APK cài ngoài CH Play bị Android/HyperOS khoá Restricted Settings cho AccessibilityService; HyperOS trên máy test ẩn menu "Allow restricted settings" nên bật tay không được. Mở khoá một lần bằng ADB: `adb shell appops set --uid vn.dashboard.theme ACCESS_RESTRICTED_SETTINGS allow`. Sau khi mở khoá, tắt/bật lại Trợ năng bằng tay được (đã chứng minh tối 24/12). Pro Max giữ theme lâu mà không cần bước này vì nó **không dùng AccessibilityService**, nó dùng Shizuku (ghép Wireless debugging trên điện thoại) để có quyền shell.
+- **ROM nội địa reset theme sau một thời gian.** Quan sát máy thật: 24/12 khớp 3 tệp lúc 19:04, log ghi thiếu tệp 19:34; qua đêm sáng 25/12 07:02 thiếu tệp. Đây là cửa sổ quan sát, **chưa** phải chu kỳ reset chính xác. Nhật ký realtime ghi mốc thiếu/khớp để đo chu kỳ ở các đêm sau.
+
+### Đã làm và đã chứng minh
+
+- Giao diện chọn theme MTZVN / MTZVN 2027, xuất file thẳng vào Downloads (không qua Share sheet), mở Chủ đề đúng bản đã chọn, hiện rõ đang dùng bản nào, xác minh khớp 3 tệp Cài đặt + SystemUI + Thư viện.
+- Theme MTZVN 2027.6 (description giữ nguyên byte bản MTZVN cũ, patch tối thiểu Gallery/date, preview không tên tác giả) áp thành công qua Dashboard PC ngày 24/12; log khớp 3 tệp, đã đồng bộ ID.
+- OTA qua AWS VPS Tailscale `http://100.93.33.84:8097/version.json`: app kiểm tra bản mới, tải về kiểm SHA-256 + package + versionCode cao hơn + chữ ký trùng bản đã cài, không tự cài. Lỗi "Files still open" khi tự cài đã sửa (fsync + đóng stream trước `PackageInstaller.Session.commit()`); từ 2.8 OTA tự cài được. Cài tay không cần Tailscale; kiểm tra OTA cần Tailscale vì cổng công khai bị AWS Security Group chặn.
+- Nhật ký realtime: làm mới mỗi giây, giữ 200 sự kiện, ghi tới giây mốc ROM reset/thiếu tệp/phục hồi và sự kiện mất Trợ năng (kiểm tra trạng thái hệ thống mỗi phút, phân biệt "đã tắt/khoá" với "bật nhưng chưa kết nối", cảnh báo đỏ + thông báo).
+- Phục hồi nền P0: pending recovery giữ qua đêm/reboot nhưng chỉ áp sau đo mới; tách lỗi mở Chủ đề / bấm Áp dụng / tệp không trở lại, mỗi loại tối đa 3 lần rồi nghỉ; `onTaskRemoved`/`onDestroy` hẹn khởi động lại dịch vụ 2/4/7 giây khi hai công tắc còn bật.
+- 3.2: bỏ điều kiện ngôn ngữ hệ thống tiếng Việt (máy chạy locale English, theme Việt hoá trên locale Anh — đây là nguyên nhân tự phục hồi bị chặn im lặng tối 24/12), log ghi rõ lý do chưa áp, alarm kiểm tra 5 phút exact, xác nhận thiếu 15 giây, mở khoá/sáng màn hình đo lại ngay.
+- Sáng 25/12 log chứng minh chuỗi phát hiện hoạt động: máy khoá thì chờ, mở khoá xác nhận thiếu tệp và tự áp ngay; điểm hụt là không tìm thấy nút Áp dụng (bản 3.3).
+
+### Đã code/build, chưa chứng minh trên máy thật
+
+- **3.4 nhận diện nút Áp dụng**: nhận "Áp dụng mục đã chọn"/Apply selected/立即应用… (loại "đã áp dụng/applied"), đọc cả text + contentDescription, leo tổ tiên nhấn được 8 cấp, nhiều nút trùng chọn nút to/thấp nhất, quét lặp 1,2 giây trong 25 giây, trần 2000 node, tự đóng hộp thoại "Tôi biết", cuộn tìm nút, chạm toạ độ nút đáy trang (thêm quyền gesture — sau cập nhật Trợ năng có thể cần bật lại một lần). Chưa có log tự áp thành công qua đêm.
+- **3.3 mở khoá Trợ năng qua Shizuku không cần PC**: dòng "Mở khoá Trợ năng không cần PC" chạy lệnh appops qua Shizuku. Chưa test thật: tối 24/12 người dùng bật tay được vì khoá đã mở từ sáng, Shizuku chưa cài/chưa chạy. Thư viện Shizuku 12.2 chưa kiểm chứng với Shizuku manager hiện tại; khởi động lại máy phải Start Shizuku lại.
+- **Gallery Việt hoá**: đã bổ sung chuỗi Ảnh/Album/Hôm nay/Hôm qua + menu vào theme, nhưng chưa có ảnh chụp xác nhận hết tiếng Anh sau 2027.6. Địa danh kiểu `越南，胡志明市` là chuỗi động từ dịch vụ bản đồ theo locale/region, theme không dịch được.
+
+### Chưa làm / hướng nghiên cứu tiếp
+
+1. **Chứng minh giữ qua đêm**: cập nhật 3.4, bật lại Trợ năng nếu cần, để qua đêm, đọc Nhật ký realtime: cần dòng tự áp thành công + khớp 3 tệp sau reset. Nếu hụt, log 3.4 ghi chẩn đoán (tiêu đề khớp chưa, nhãn mẫu trên trang) để sửa đúng điểm.
+2. **Đo chu kỳ reset ROM**: xuất/lưu log nhiều đêm, đối chiếu mốc thiếu tệp với sạc, tắt màn hình, mạng, cập nhật Chủ đề. Chưa kết luận reset theo giờ cố định hay theo điều kiện.
+3. **Giữ theme trực tiếp bằng Shizuku như Pro Max** (ghi tệp Việt hoá/bật Trợ năng/áp theme bằng quyền shell, không phụ thuộc bấm nút Chủ đề): mới có bước mở khoá, chưa triển khai giữ theme. Đây là hướng tối ưu chính nếu 3.4 vẫn hụt nút.
+4. **Test Shizuku thật**: cài Shizuku, ghép Wireless debugging, bấm mở khoá khi Trợ năng đang bị khoá thật, ghi kết quả; kiểm tra tương thích thư viện 12.2.
+5. **Gallery**: chụp Thư viện sau 2027.6; nếu vẫn Photos/Today, dump resource Gallery thật từ máy qua ADB để khoá đúng tên chuỗi thay vì đoán ứng viên.
+6. **OTA công khai**: hiện Tailscale-only, HTTP cleartext tạm. Cần domain HTTPS nếu muốn cập nhật không cần Tailscale. GitHub Release chưa dùng vì connector chỉ đẩy text, không đẩy binary `.mtz`/APK; `themes/build_mtzvn2027.py` dựng lại `.mtz` từ `MTZOS4.mtz` có sẵn trên repo.
+7. **Ký phát hành**: APK vẫn debug-signed; đổi khóa ký sẽ vỡ cài đè, cần chốt keystore chính thức và lưu an toàn trước khi phát hành rộng.
+8. **File nhị phân trong git**: `theme-companion/assets/MTZVN2027.mtz` và `theme-companion/libs/shizuku-*.jar` là binary; push bằng git thật mới mang theo được, snapshot connector text-only sẽ thiếu chúng; clone thiếu jar thì lấy Shizuku API/provider 12.2 đặt vào `theme-companion/libs/` đúng hai tên trên, thiếu `.mtz` thì chạy `themes/build_mtzvn2027.py`. `themes/MTZVN2027.mtz` là bản sao trùng SHA-256 với assets, hiện chưa track — quyết định track hay ignore để tránh hai nguồn lệch nhau.

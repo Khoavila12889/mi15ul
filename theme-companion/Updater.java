@@ -176,16 +176,25 @@ final class Updater {
                 new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(app.getPackageName());
             int id = installer.createSession(params);
-            try (PackageInstaller.Session s = installer.openSession(id);
-                 OutputStream out = s.openWrite("update.apk", 0, apk.length());
-                 InputStream in = new FileInputStream(apk)) {
-                byte[] buf = new byte[65536]; int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                s.fsync(out);
+            PackageInstaller.Session s = installer.openSession(id);
+            try {
+                // PackageInstaller bắt đóng hết stream ghi trước commit,
+                // commit khi stream còn mở sẽ lỗi "Files still open".
+                try (OutputStream out = s.openWrite("update.apk", 0, apk.length());
+                     InputStream in = new FileInputStream(apk)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    s.fsync(out);
+                }
                 Intent result = new Intent(app, Main.InstallResult.class);
                 PendingIntent pi = PendingIntent.getBroadcast(app, id, result,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                 s.commit(pi.getIntentSender());
+            } catch (Exception e) {
+                try { s.abandon(); } catch (Exception ignored) {}
+                throw e;
+            } finally {
+                s.close();
             }
         } catch (Exception e) {
             Toast.makeText(app, "Không mở được cài đặt: " + msg(e), Toast.LENGTH_LONG).show();

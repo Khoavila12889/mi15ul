@@ -31,9 +31,12 @@ public class Main extends Activity {
         AlarmManager alarms=c.getSystemService(AlarmManager.class);
         PendingIntent tick=PendingIntent.getBroadcast(c,12,new Intent(c,Watch.class),PendingIntent.FLAG_IMMUTABLE);
         SharedPreferences p=prefs(c);
-        if(p.getBoolean("auto",false) && p.getBoolean("overnight",false))
-            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime()+1800000L,tick);
+        if(p.getBoolean("auto",false) && p.getBoolean("overnight",false)){
+            long at=SystemClock.elapsedRealtime()+300000L; // 5 phút như Pro Max, không chờ 30 phút
+            if(Build.VERSION.SDK_INT>=31 && alarms.canScheduleExactAlarms())
+                alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,at,tick);
+            else alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,at,tick);
+        }
         else alarms.cancel(tick);
     }
     static void scheduleRecovery(Context c){
@@ -59,6 +62,7 @@ public class Main extends Activity {
         }
     }
     static void check(Context c){
+        Guard.audit(c);
         SharedPreferences p=prefs(c);
         if(!p.getBoolean("auto",false) || !p.getBoolean("overnight",false)) return;
         if(!Guard.connected && !p.getBoolean("disconnected",false)){
@@ -87,7 +91,7 @@ public class Main extends Activity {
     }
     public static class Boot extends BroadcastReceiver {
         public void onReceive(Context c, Intent i) {
-            if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()))
+            if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()) || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(i.getAction()))
                 prefs(c).edit().remove("time").remove("warned").remove("disconnected").apply(); // pending/misses survive; fresh measurement still required
             schedule(c);
             if(prefs(c).getBoolean("auto",false) && prefs(c).getBoolean("overnight",false)){
@@ -140,12 +144,20 @@ public class Main extends Activity {
                 if(p.getInt("misses",0)>0) e.putString("last","Tệp đã trở lại. Mở Cài đặt để kiểm tra bản dịch.");
                 e.remove("tries").remove("launch_tries").remove("click_tries").remove("verify_tries").remove("verify_pending").remove("last_failure");
             }
+            long lastOk=p.getLong("last_ok",0), missingSince=p.getLong("missing_since",0);
+            if(state==0){ e.putLong("last_ok",now).remove("missing_since"); }
+            if(state==1 && missingSince==0){ missingSince=now; e.putLong("missing_since",now); }
             e.apply();
-            if(changed) Retention.event(c,labels[state]+(direct?" · Trực tiếp":" · ADB"));
+            if(changed){
+                String extra="";
+                if(state==1 && lastOk>0) extra=" · ROM reset sau "+((now-lastOk)/60000)+" phút kể từ lần khớp cuối";
+                if(state==0 && missingSince>0) extra=" · đã mất "+((now-missingSince)/60000)+" phút, nay phục hồi";
+                Retention.event(c,labels[state]+extra+(direct?" · Trực tiếp":" · ADB"));
+            }
             Retention.update();
             if(state==1){
                 Guard.recover();
-                if(direct && misses==1 && Guard.connected && p.getBoolean("auto",false) && p.getBoolean("overnight",false))
+                if(misses==1 && Guard.connected && p.getBoolean("auto",false) && p.getBoolean("overnight",false))
                     Probe.confirm(c);
             }
             if (state==0){
@@ -189,15 +201,15 @@ public class Main extends Activity {
         i.removeExtra("theme_missing");
         if(Guard.selectedIndex(this)==2){
             new AlertDialog.Builder(this).setTitle("Chưa mở được MTZVN 2027.3")
-                .setMessage("Kiểm tra bản 2027.3 trong Chủ đề rồi chạy Theo-doi.cmd để cập nhật ID. APK chỉ xuất bản 2027.4.")
+                .setMessage("Kiểm tra bản 2027.3 trong Chủ đề rồi chạy Theo-doi.cmd để cập nhật ID. APK chỉ xuất bản 2027.6.")
                 .setPositiveButton("Đóng",null).show();
             return;
         }
         new AlertDialog.Builder(this)
             .setTitle(name+" chưa nạp vào Chủ đề")
             .setMessage("Chủ đề chưa có "+name+" nên không mở/áp dụng được (Can't load resource).\n\n"
-                +"Cách nạp: bấm Xuất file MTZVN2027.mtz, file lưu vào Downloads, mở file đó bằng ứng dụng Chủ đề rồi Áp dụng. "
-                +"Hoặc nạp bằng Dashboard PC.\n\nSau khi nhập, chạy Theo-doi.cmd để đồng bộ ID trước khi mở lại.")
+                +"Cách nạp đúng: bấm Xuất file MTZVN2027.mtz rồi nạp bằng Dashboard trên PC (Nạp Theme). "
+                +"KHÔNG Nhập trong Chủ đề — bị coi theme bên thứ ba, Áp dụng báo Không thể kết nối mạng.\n\nSau khi nạp, chạy Theo-doi.cmd để đồng bộ ID trước khi mở lại.")
             .setPositiveButton("Xuất file MTZVN2027.mtz",(d,x)->dashboard.exportTheme())
             .setNegativeButton("Đóng",null).show();
     }

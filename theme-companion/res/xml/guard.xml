@@ -4,4 +4,5 @@
     android:packageNames="com.android.settings,com.android.thememanager"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="250"
-    android:canRetrieveWindowContent="true"/>
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"/>

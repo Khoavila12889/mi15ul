@@ -26,7 +26,7 @@ final class Probe {
             SharedPreferences p=Main.prefs(app);
             if(p.getInt("state",-1)==1 && p.getBoolean("auto",false) && p.getBoolean("overnight",false))
                 run(app,()->{});
-        },30000);
+        },15000);
     }
 
     // A denied lookup is unknown. Only a confirmed absent or empty file means missing.
